@@ -96,6 +96,8 @@ export default function NewDeckModal({ onClose }: { onClose: () => void }) {
     setError(null);
     try {
       const deck = await createDeck({ name: name.trim(), commander: commander?.name ?? "", public: isPublic });
+      // The app bar owns this modal and stays mounted when the route changes, so it has to be closed here.
+      onClose();
       navigate(`/decks/${deck.id}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't create the deck.");
