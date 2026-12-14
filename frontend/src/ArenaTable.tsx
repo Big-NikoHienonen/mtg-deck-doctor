@@ -602,13 +602,6 @@ export default function ArenaTable() {
                       <Face name={name} src={imageOf(name)} />
                       {chosen && <span className="ar-bottom-tag">Bottom</span>}
                     </button>
-                    {(bottom || game) && (
-                      <button type="button" className="ar-look" aria-label={`Look closer at ${name}`} onClick={(e) => openZoom(game ? "hand" : "opening", i, e.currentTarget)}>
-                        <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
-                          <path d="M5.5 1a4.5 4.5 0 1 0 2.6 8.2l3.4 3.4 1-1-3.4-3.4A4.5 4.5 0 0 0 5.5 1Zm0 1.4a3.1 3.1 0 1 1 0 6.2 3.1 3.1 0 0 1 0-6.2Z" fill="currentColor" />
-                        </svg>
-                      </button>
-                    )}
                   </li>
                 );
               })}
