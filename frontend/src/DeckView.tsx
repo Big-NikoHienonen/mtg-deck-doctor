@@ -651,6 +651,9 @@ export default function DeckView() {
             >
               {deck.public ? "Public" : "Private"}
             </button>
+            <Link to={`/arena/${deck.id}`} className="dv-action">
+              Arena
+            </Link>
             <Link to={`/search?deck=${deck.id}`} className="dv-action">
               Browse all cards →
             </Link>

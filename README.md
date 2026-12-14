@@ -17,6 +17,8 @@ The backend is FastAPI (Python, managed with uv). The front end is React and Typ
 - Import and export decklists, pick printings (kept with the deck, so visitors see them), and track which cards you own.
 - Public and private decks: each deck is public (the default) or private. Anyone can browse the public ones at `/browse` without signing in, and open one to look at the list, with no chat, insights, or editing. A private deck is its owner's alone. Decks show their builder's username, never an email. See [Public and private decks](#public-and-private-decks).
 
+**Arena** (`/arena`) is a table for testing a deck's opening hand. Pick one of your decks and it deals seven cards from the 99 in the library, with the commander waiting in the command zone. You keep the hand or take a mulligan, as often as you like. Mulligans are London mulligans with Commander's free first one: each mulligan shuffles the whole hand back into the library and draws seven new cards, and when you keep after the second mulligan or later, you choose one card per mulligan, less the free one, to put on the bottom of the library. After you keep, **Play again** deals a new hand and **Choose another deck** goes back to the list. Tap a card to see it large. Nothing is saved, and nothing past the opening hand is simulated. A deck needs at least seven cards besides the commander.
+
 **Home** (`/`) is the landing page: new cards and new commanders from recent sets that are worth a look, with a link to every new card. **My decks** (`/decks`) lists your decks, and holds the swaps the Doctor has worked out. **Card search** (`/search`) searches Scryfall.
 
 **On a phone** the whole app works, and each page has its own phone layout. Under 1100px wide the app bar's links and your account go under a Menu button. Under 640px the card window is a full-screen sheet with the name and close button pinned at the top and Previous and Next along the bottom (or swipe the sheet left for the next card and right for the previous one), Correspondence fills the screen, the deck's More menu is a sheet along the bottom, and card lists show two across. The Insights page drops its hover preview, which needs a mouse. Rows, tabs and buttons are at least 40px tall where the main pointer is a finger, and fields are 16px so a phone's browser doesn't zoom in when you tap one. The rules are in `frontend/src/mobile.css`, `appbar.css`, `cardmodal.css` and `correspondence.css`.
@@ -248,7 +250,7 @@ for t in tests/test_*.py; do uv run python "$t" || break; done
 
 Each file is a script that prints one line per check and exits with 1 if any fails, so you can also run one on its own, for example `uv run python tests/test_chat.py`.
 
-The three front-end tests, for the Manalytics comparison of symbols with sources, for Karsten's source requirements and for the rules of the card window's swipe, are TypeScript that Node runs as it is (Node 22.18 or later): `node tests/test_mana_balance.ts`, `node tests/test_karsten.ts` and `node tests/test_swipe.ts`.
+The four front-end tests, for the Manalytics comparison of symbols with sources, for Karsten's source requirements, for the rules of the card window's swipe and for Arena's shuffle and mulligans, are TypeScript that Node runs as it is (Node 22.18 or later): `node tests/test_mana_balance.ts`, `node tests/test_karsten.ts`, `node tests/test_swipe.ts` and `node tests/test_opening.ts`.
 
 Check the front end's types and lint:
 
@@ -271,6 +273,7 @@ cd frontend && npx tsc -b && npm run lint
 | `src/mtg_deck_doctor/tool_loop.py` | Every model call, with prompts, the chat's tools, and checks on what the model returns. |
 | `src/mtg_deck_doctor/edhrec.py`, `card_cache.py`, `game_changers.py` | EDHREC and Scryfall clients with local caches. |
 | `frontend/src/DeckView.tsx` | The deck page. |
+| `frontend/src/opening.ts`, `ArenaPage.tsx`, `ArenaTable.tsx` | Arena: the rules for the shuffle and mulligans, the deck list, and the table. |
 | `frontend/src/ChatSuggestions.tsx`, `chatMessages.ts` | The Doctor's suggested changes, shown as buttons under its replies. |
 | `context/` | Notes the model reads. |
 | `tests/` | The test suite. |

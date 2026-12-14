@@ -1,0 +1,540 @@
+/* Arena: the deck chooser (ArenaPage.tsx) and the table with the opening hand (ArenaTable.tsx). */
+
+.ar {
+  font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  font-size: 14px;
+  line-height: 21px;
+  color: var(--text);
+}
+
+.page.ar-wide {
+  max-width: 1280px;
+}
+
+.ar-title {
+  margin: 0;
+  font-size: 28px;
+  line-height: 1.2;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.ar-lead {
+  margin: 8px 0 24px;
+  max-width: 560px;
+  color: var(--text-muted);
+}
+
+.ar-muted {
+  color: var(--text-muted);
+}
+
+.ar-error {
+  color: var(--danger);
+}
+
+.ar-link {
+  color: var(--text-muted);
+  text-decoration: none;
+}
+
+.ar-link:hover {
+  color: var(--text);
+}
+
+.ar-note {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+/* ---- choosing a deck ---- */
+
+.ar-decks {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ar-deck {
+  display: block;
+  height: 100%;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: inherit;
+  text-decoration: none;
+}
+
+a.ar-deck:hover {
+  border-color: var(--accent-gold);
+}
+
+a.ar-deck:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.ar-deck.is-disabled {
+  opacity: 0.6;
+}
+
+.ar-deck-art {
+  height: 120px;
+  background: var(--user-bubble);
+}
+
+.ar-deck-art img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 30%;
+}
+
+.ar-deck-text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px 14px;
+}
+
+.ar-deck-text strong {
+  font-size: 15px;
+}
+
+/* ---- the table ---- */
+
+.ar-top {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 16px;
+}
+
+.ar-mat {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  padding: 24px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: radial-gradient(ellipse at 50% 0%, color-mix(in srgb, var(--accent-gold) 9%, var(--surface)), color-mix(in srgb, black 38%, var(--surface)) 85%);
+  box-shadow: inset 0 0 70px rgba(0, 0, 0, 0.35);
+}
+
+/* The two zones and, beside them, what is happening and what to do. */
+.ar-board {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 20px;
+}
+
+.ar-zone {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 112px;
+}
+
+.ar-zone-label {
+  white-space: nowrap;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.ar-zone-note {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+/* A card's place: the picture, in the shape of a card. */
+.ar-slot {
+  position: relative;
+  aspect-ratio: 488 / 680;
+  overflow: hidden;
+  border-radius: 4.75% / 3.4%;
+  background: color-mix(in srgb, black 30%, var(--surface));
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
+}
+
+.ar-slot img,
+.ar-card img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+.ar-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px dashed var(--border);
+  box-shadow: none;
+  background: none;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+/* The library, a face-down stack drawn without a picture. */
+.ar-library {
+  background:
+    radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--accent) 55%, transparent) 0 14%, transparent 15%),
+    repeating-linear-gradient(45deg, color-mix(in srgb, var(--accent-gold) 22%, var(--surface)) 0 6px, color-mix(in srgb, var(--accent-gold) 10%, var(--surface)) 6px 12px);
+  border: 4px solid color-mix(in srgb, black 55%, var(--surface));
+  box-shadow: 2px 2px 0 -1px color-mix(in srgb, black 45%, var(--surface)), 4px 4px 0 -2px color-mix(in srgb, black 55%, var(--surface)), 0 2px 10px rgba(0, 0, 0, 0.45);
+}
+
+.ar-library-count {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--on-accent);
+  text-shadow: none;
+}
+
+.ar-missing {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  padding: 8px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.ar-hand-area {
+  min-width: 0;
+}
+
+.ar-status {
+  display: flex;
+  flex: 1 1 260px;
+  flex-direction: column;
+  gap: 4px;
+  align-self: center;
+  max-width: 560px;
+}
+
+.ar-status strong {
+  font-size: 20px;
+  line-height: 1.3;
+}
+
+.ar-status span {
+  color: var(--text-muted);
+}
+
+/* The hand: up to seven cards across, and a smaller hand stays in the middle. */
+.ar-hand {
+  --gap: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--gap);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ar-hand > li {
+  position: relative;
+  flex: 0 0 calc((100% - 6 * var(--gap)) / 7);
+  animation: ar-deal 320ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+  animation-delay: calc(var(--i) * 70ms);
+}
+
+@keyframes ar-deal {
+  from {
+    opacity: 0;
+    transform: translateY(28px) rotate(-3deg) scale(0.96);
+  }
+}
+
+.ar-card {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 488 / 680;
+  padding: 0;
+  overflow: hidden;
+  border: none;
+  border-radius: 4.75% / 3.4%;
+  background: color-mix(in srgb, black 30%, var(--surface));
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.5);
+  cursor: pointer;
+  transition: transform 140ms ease, box-shadow 140ms ease, opacity 140ms ease;
+}
+
+@media (hover: hover) {
+  .ar-card:hover {
+    transform: translateY(-6px);
+    box-shadow: 0 10px 22px rgba(0, 0, 0, 0.55);
+  }
+}
+
+.ar-card:focus-visible,
+.ar-look:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* A card chosen for the bottom sinks and dims. */
+.ar-card.is-bottom {
+  opacity: 0.55;
+  transform: translateY(10px);
+  outline: 3px solid var(--accent);
+  outline-offset: -3px;
+}
+
+.ar-bottom-tag {
+  position: absolute;
+  left: 50%;
+  bottom: 8%;
+  transform: translateX(-50%);
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.ar-look {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: color-mix(in srgb, black 60%, var(--surface));
+  color: var(--text);
+  cursor: pointer;
+}
+
+/* ---- the buttons ---- */
+
+.ar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 20px;
+}
+
+.ar-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 20px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.ar-btn small {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.ar-btn:hover:not(:disabled) {
+  border-color: var(--accent-gold);
+}
+
+.ar-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.ar-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.ar-primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.ar-primary:hover:not(:disabled) {
+  border-color: var(--accent);
+  filter: brightness(1.12);
+}
+
+/* ---- looking at a card ---- */
+
+.ar-zoom {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(10, 8, 20, 0.78);
+}
+
+.ar-zoom-panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  max-height: 100%;
+}
+
+.ar-zoom-art {
+  height: min(72vh, 680px);
+  max-width: calc(100vw - 32px);
+  aspect-ratio: 488 / 680;
+  overflow: hidden;
+  border-radius: 4.75% / 3.4%;
+  background: color-mix(in srgb, black 30%, var(--surface));
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.6);
+}
+
+.ar-zoom-art img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.ar-zoom-bar {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  color: var(--text);
+}
+
+.ar-zoom-bar small {
+  color: var(--text-muted);
+}
+
+.ar-zoom-bar .ar-btn {
+  min-width: 48px;
+  padding: 0 14px;
+  font-size: 22px;
+}
+
+.ar-zoom-close {
+  position: absolute;
+  top: -8px;
+  right: -8px;
+  z-index: 1;
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 24px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+/* ---- narrower screens ---- */
+
+@media (max-width: 1000px) {
+  .ar-hand > li {
+    flex-basis: calc((100% - 3 * var(--gap)) / 4);
+  }
+}
+
+@media (max-width: 640px) {
+  .ar-title {
+    font-size: 24px;
+  }
+
+  .ar-mat {
+    gap: 18px;
+    padding: 16px;
+  }
+
+  .ar-board {
+    gap: 14px;
+  }
+
+  .ar-zone {
+    width: 100px;
+  }
+
+  .ar-status {
+    flex-basis: 100%;
+    align-self: stretch;
+  }
+
+  .ar-status strong {
+    font-size: 18px;
+  }
+
+  .ar-hand {
+    --gap: 8px;
+  }
+
+  .ar-hand > li {
+    flex-basis: calc((100% - 2 * var(--gap)) / 3);
+  }
+
+  /* The buttons stay at the bottom of the screen, where a thumb is. */
+  .ar-actions {
+    position: sticky;
+    bottom: 0;
+    z-index: 5;
+    margin: 16px -24px 0;
+    padding: 12px 24px calc(12px + env(safe-area-inset-bottom));
+    background: var(--bg);
+    border-top: 1px solid var(--border);
+  }
+
+  .ar-actions .ar-btn {
+    flex: 1 1 140px;
+  }
+
+  .ar-zoom-art {
+    height: auto;
+    width: min(88vw, 70vh * 0.7176);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ar-hand > li {
+    animation: none;
+  }
+
+  .ar-card {
+    transition: none;
+  }
+}

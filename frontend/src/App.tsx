@@ -2,6 +2,8 @@ import { useEffect } from "react";
 import { Route, Routes } from "react-router-dom";
 import AdminPage from "./AdminPage";
 import AppBar from "./AppBar";
+import ArenaPage from "./ArenaPage";
+import ArenaTable from "./ArenaTable";
 import AuthGate from "./AuthGate";
 import BrowsePage from "./BrowsePage";
 import { refreshAuth } from "./authStore";
@@ -32,6 +34,8 @@ export default function App() {
           <Route element={<AuthGate />}>
             <Route path="/" element={<LandingView />} />
             <Route path="/decks" element={<DecksPage />} />
+            <Route path="/arena" element={<ArenaPage />} />
+            <Route path="/arena/:deckId" element={<ArenaTable />} />
             <Route path="/profile" element={<ProfilePage />} />
             <Route path="/admin" element={<AdminPage />} />
             <Route path="/search" element={<CardSearchPage />} />
