@@ -1109,6 +1109,102 @@
   color: var(--text-muted);
 }
 
+/* Sources needed: one row per color, a bar of the sources you have with a tick at what the hardest spell asks for. */
+.dv-need-row {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) 76px;
+  gap: 12px;
+  align-items: start;
+}
+
+.dv-need-row > .ms {
+  margin-top: -2px;
+  font-size: 28px;
+}
+
+.dv-need-track {
+  position: relative;
+  height: 10px;
+  margin-top: 4px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--dv-line) 55%, transparent);
+}
+
+.dv-need-track .dv-bal-fill {
+  border-radius: 2px;
+}
+
+.dv-need-tick {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--text);
+}
+
+.dv-need-row[data-verdict="short"] .dv-need-tick {
+  background: var(--danger);
+}
+
+.dv-need-line {
+  margin-top: 6px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.dv-need-line strong {
+  color: var(--text);
+}
+
+.dv-need-row[data-verdict="unused"] .dv-need-line {
+  margin-top: 4px;
+}
+
+.dv-need-hardest .dv-cost {
+  vertical-align: middle;
+}
+
+.dv-need-more {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.dv-need-more summary {
+  cursor: pointer;
+  width: fit-content;
+}
+
+.dv-need-more ul {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dv-need-more li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dv-need-more li > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+}
+
+.dv-need-n {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+
 @media (max-width: 640px) {
   .dv-bal-row {
     grid-template-columns: 28px minmax(0, 1fr);
@@ -1122,6 +1218,19 @@
 
   .dv-bal-bar {
     grid-template-columns: 52px minmax(0, 1fr) 68px;
+  }
+
+  .dv-need-row {
+    grid-template-columns: 28px minmax(0, 1fr);
+    row-gap: 4px;
+  }
+
+  .dv-need-row .dv-bal-flag {
+    grid-column: 2;
+  }
+
+  .dv-need-more summary {
+    padding: 6px 0;
   }
 }
 
