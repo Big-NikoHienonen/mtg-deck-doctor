@@ -1,0 +1,219 @@
+/**
+ * Tests for the turns and the moving of cards after the opening hand (frontend/src/game.ts). It is plain
+ * TypeScript, so Node runs it as it is (Node 22.18 or later; on 22.6 to 22.17 add --experimental-strip-types).
+ * Run with
+ *
+ *     node tests/test_game.ts
+ */
+
+import { LAND_DROPS, battlefieldOf, canDraw, cardKind, colorsOnBattlefield, draw, moveCard, nextTurn, overLandDrop, play, startGame } from "../frontend/src/game.ts";
+import type { Game, Kind, Zone } from "../frontend/src/game.ts";
+import { deal, keep, mulligan } from "../frontend/src/opening.ts";
+
+let pass = 0, fail = 0;
+const check = (name: string, ok: unknown, detail = "") => { ok ? pass++ : fail++; console.log((ok ? "PASS " : "FAIL ") + name + (detail ? `  [${detail}]` : "")); };
+const throws = (f: () => unknown) => { try { f(); return false; } catch { return true; } };
+
+// A seeded generator (mulberry32), so a run is the same every time.
+function seeded(seed: number) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+const sorted = (xs: readonly string[]) => [...xs].sort().join("|");
+const everything = (g: Game) => [...g.hand, ...g.library, ...g.battlefield, ...g.graveyard];
+
+// A 99-card deck: lands, a few kinds of spell, repeats like a real one.
+const deck = [...Array(36).fill("Forest"), ...Array(8).fill("Island"), ...Array.from({ length: 55 }, (_, i) => `Card ${i + 1}`)];
+const kindOf = (name: string): Kind => (name === "Forest" || name === "Island" ? "land" : name.endsWith("5") ? "spell" : "permanent");
+
+// A hand kept with no mulligans, and one kept after two, from a fixed shuffle.
+const kept = keep(deal(deck, seeded(11)), []);
+const keptAfterTwo = (() => {
+  const rand = seeded(12);
+  const second = mulligan(mulligan(deal(deck, rand), rand), rand);
+  return keep(second, [0]);
+})();
+
+// ---- what a card is
+{
+  const kinds: [string | null | undefined, Kind][] = [
+    ["Basic Land — Forest", "land"],
+    ["Land — Island Swamp", "land"],
+    ["Legendary Land", "land"],
+    ["Artifact Land", "land"],
+    ["Land Creature — Forest Dryad", "land"],
+    ["Land // Land", "land"],
+    ["Creature — Elf Druid", "permanent"],
+    ["Legendary Creature — Naga Shaman", "permanent"],
+    ["Artifact — Equipment", "permanent"],
+    ["Artifact — Land", "permanent"],
+    ["Enchantment — Aura", "permanent"],
+    ["Legendary Planeswalker — Jace", "permanent"],
+    ["Battle — Siege", "permanent"],
+    ["Instant", "spell"],
+    ["Sorcery", "spell"],
+    ["Sorcery — Arcane", "spell"],
+    ["Kindred Instant — Goblin", "spell"],
+    ["Sorcery // Land", "spell"],
+    ["Instant // Instant", "spell"],
+    [null, "permanent"],
+    [undefined, "permanent"],
+    ["", "permanent"],
+  ];
+  for (const [line, want] of kinds) check(`${JSON.stringify(line)} is a ${want}`, cardKind(line) === want, cardKind(line));
+}
+
+// ---- the start of the game
+{
+  const onDraw = startGame(kept, false);
+  check("on the draw, the first turn draws a card", onDraw.hand.length === kept.hand.length + 1 && onDraw.library.length === kept.library.length - 1);
+  check("the card drawn is the top of the library", onDraw.hand[onDraw.hand.length - 1] === kept.library[0]);
+  check("on the draw, the hand keeps its order and the new card comes last", JSON.stringify(onDraw.hand.slice(0, -1)) === JSON.stringify(kept.hand));
+  const onPlay = startGame(kept, true);
+  check("on the play, the first turn draws nothing", onPlay.hand.length === kept.hand.length && onPlay.library.length === kept.library.length);
+  check("on the play, the hand is the kept hand", JSON.stringify(onPlay.hand) === JSON.stringify(kept.hand) && JSON.stringify(onPlay.library) === JSON.stringify(kept.library));
+  for (const g of [onDraw, onPlay]) {
+    check("the game starts on turn 1 with no land drops and an empty table", g.turn === 1 && g.landDrops === 0 && g.battlefield.length === 0 && g.graveyard.length === 0);
+  }
+  check("the game remembers who went first", onPlay.onThePlay === true && onDraw.onThePlay === false);
+  check("a hand not yet kept can't start a game", throws(() => startGame(deal(deck, seeded(1)), false)));
+  check("after two mulligans the game starts with six cards, seven on the draw", startGame(keptAfterTwo, true).hand.length === 6 && startGame(keptAfterTwo, false).hand.length === 7);
+  check("the cards put on the bottom are still at the bottom", startGame(keptAfterTwo, true).library.length === 93);
+  const sevenCards = keep(deal(deck.slice(0, 7), seeded(3)), []);
+  check("on the draw with an empty library, the game starts without a draw", startGame(sevenCards, false).hand.length === 7 && startGame(sevenCards, false).turn === 1);
+  check("starting leaves the kept hand alone", kept.hand.length === 7 && kept.library.length === 92);
+  check("no cards are lost or made at the start", sorted(everything(onDraw)) === sorted(deck) && sorted(everything(onPlay)) === sorted(deck));
+}
+
+// ---- drawing and turns
+{
+  const g = startGame(kept, true);
+  const d = draw(g);
+  check("a draw takes the top card into the hand", d.hand.length === 8 && d.hand[7] === g.library[0] && d.library.length === 91 && d.library[0] === g.library[1]);
+  check("a draw leaves the turn and the land drop alone", d.turn === 1 && d.landDrops === 0);
+  check("a draw leaves the game it was given alone", g.hand.length === 7 && g.library.length === 92);
+
+  const n = nextTurn(play(g, 0, "land"));
+  check("the next turn is the next number", n.turn === 2);
+  check("the next turn brings the land drop back", n.landDrops === 0);
+  check("the next turn draws a card", n.library.length === 91 && n.hand.length === 7);
+  check("the next turn leaves the table as it was", n.battlefield.length === 1);
+  const t3 = nextTurn(nextTurn(g));
+  check("two more turns are turn 3", t3.turn === 3 && t3.hand.length === 9);
+  check("on the play the second turn is the first draw, so the hand is 8", nextTurn(g).hand.length === 8);
+
+  // An empty library: nothing is drawn, and the turn still goes on.
+  const empty: Game = { ...g, library: [] };
+  check("an empty library can't be drawn from", !canDraw(empty) && throws(() => draw(empty)));
+  const e = nextTurn(empty);
+  check("a turn with an empty library draws nothing and still passes", e.turn === 2 && e.hand.length === 7);
+  check("a library with a card in it can be drawn from", canDraw(g));
+}
+
+// ---- moving cards
+{
+  const g: Game = { hand: ["Forest", "Island", "Forest", "Card 1", "Card 5"], library: ["Card 9"], battlefield: ["Card 2"], graveyard: ["Card 3"], turn: 4, onThePlay: false, landDrops: 0 };
+  const m = moveCard(g, "hand", 1, "battlefield");
+  check("a card moved leaves its zone", JSON.stringify(m.hand) === JSON.stringify(["Forest", "Forest", "Card 1", "Card 5"]));
+  check("a card moved arrives at the end of the other", JSON.stringify(m.battlefield) === JSON.stringify(["Card 2", "Island"]));
+  check("moving a card leaves the other zones alone", m.library === g.library && m.graveyard === g.graveyard);
+  check("moving a card leaves the game it was given alone", g.hand.length === 5 && g.battlefield.length === 1);
+  check("moving a card doesn't touch the land drop or the turn", m.landDrops === 0 && m.turn === 4);
+  const same = moveCard(g, "hand", 0, "graveyard");
+  check("of two copies of a card, the one named is the one that moves", same.hand[0] === "Island" && same.hand.filter((c) => c === "Forest").length === 1);
+  check("a card is taken from the place asked for, not the first of its name", moveCard(g, "hand", 2, "graveyard").hand.join() === "Forest,Island,Card 1,Card 5");
+  const zones: Zone[] = ["hand", "battlefield", "graveyard"];
+  for (const from of zones) for (const to of zones) {
+    if (from === to) continue;
+    const r = moveCard({ ...g, hand: ["a", "b"], battlefield: ["c", "d"], graveyard: ["e", "f"] }, from, 1, to);
+    check(`${from} to ${to} moves one card`, r[from].length === 1 && r[to].length === 3 && r[to][2] === { hand: "b", battlefield: "d", graveyard: "f" }[from]);
+  }
+  check("a card can't move to its own zone", throws(() => moveCard(g, "hand", 0, "hand")));
+  check("a card that isn't there can't move", throws(() => moveCard(g, "hand", 5, "graveyard")) && throws(() => moveCard(g, "hand", -1, "graveyard")) && throws(() => moveCard(g, "graveyard", 1, "hand")));
+  check("a place that isn't a whole number can't move", throws(() => moveCard(g, "hand", 0.5, "graveyard")) && throws(() => moveCard(g, "hand", NaN, "graveyard")));
+}
+
+// ---- playing a card
+{
+  const g: Game = { hand: ["Forest", "Card 1", "Card 5", "Island"], library: ["Card 9"], battlefield: [], graveyard: [], turn: 2, onThePlay: true, landDrops: 0 };
+  const land = play(g, 0, "land");
+  check("a land goes to the battlefield and counts as the land drop", land.battlefield[0] === "Forest" && land.landDrops === 1 && land.hand.length === 3);
+  const perm = play(g, 1, "permanent");
+  check("a permanent goes to the battlefield and isn't a land drop", perm.battlefield[0] === "Card 1" && perm.landDrops === 0);
+  const spell = play(g, 2, "spell");
+  check("a spell goes to the graveyard and isn't a land drop", spell.graveyard[0] === "Card 5" && spell.battlefield.length === 0 && spell.landDrops === 0);
+  check("playing leaves the game it was given alone", g.hand.length === 4 && g.landDrops === 0 && g.battlefield.length === 0);
+  check("a card that isn't in the hand can't be played", throws(() => play(g, 4, "land")));
+  check("one land is within the land drop", LAND_DROPS === 1 && !overLandDrop(land));
+  const two = play(land, 2, "land");
+  check("a second land is allowed", two.battlefield.length === 2 && two.landDrops === 2);
+  check("and it is over the land drop", overLandDrop(two));
+  check("the next turn is no longer over it", !overLandDrop(nextTurn(two)));
+  // A land put onto the battlefield by other means isn't a land drop.
+  const put = moveCard(g, "hand", 0, "battlefield");
+  check("a land put onto the battlefield with a move doesn't use the land drop", put.landDrops === 0 && put.battlefield[0] === "Forest");
+}
+
+// ---- reading the table
+{
+  const g: Game = { hand: [], library: [], battlefield: ["Forest", "Card 1", "Island", "Card 5", "Forest"], graveyard: [], turn: 1, onThePlay: true, landDrops: 0 };
+  check("the lands on the battlefield, by place", battlefieldOf(g, "land", kindOf).join() === "0,2,4");
+  check("the permanents on the battlefield, by place", battlefieldOf(g, "permanent", kindOf).join() === "1");
+  check("a kind with none is an empty list", battlefieldOf(g, "spell", () => "land").length === 0 && battlefieldOf({ ...g, battlefield: [] }, "land", kindOf).length === 0);
+  const makes: Record<string, string[]> = { Forest: ["G"], Island: ["U"], "Card 1": [] };
+  check("the colors made, in WUBRG order, once each", colorsOnBattlefield(g, (n) => makes[n]).join() === "U,G");
+  check("a card that makes nothing adds no color", colorsOnBattlefield({ ...g, battlefield: ["Card 1"] }, (n) => makes[n]).length === 0);
+  check("a card the page doesn't know adds no color", colorsOnBattlefield({ ...g, battlefield: ["Mystery"] }, (n) => makes[n]).length === 0);
+  check("colorless comes last", colorsOnBattlefield({ ...g, battlefield: ["Wastes", "Forest", "Plains"] }, (n) => ({ Wastes: ["C"], Forest: ["G"], Plains: ["W"] } as Record<string, string[]>)[n]).join() === "W,G,C");
+  check("a battlefield with nothing on it makes no color", colorsOnBattlefield({ ...g, battlefield: [] }, () => ["G"]).length === 0);
+}
+
+// ---- whole games: whatever is done, no card is lost or made, and the counts stay straight
+{
+  const rand = seeded(99);
+  let ok = true, why = "";
+  for (let game = 0; game < 300 && ok; game++) {
+    let opening = deal(deck, rand);
+    const mulls = Math.floor(rand() * 4);
+    for (let i = 0; i < mulls; i++) opening = mulligan(opening, rand);
+    const need = Math.max(0, opening.mulligans - 1);
+    opening = keep(opening, Array.from({ length: need }, (_, i) => i));
+    let g = startGame(opening, rand() < 0.5);
+    let turns = 1, lands = 0;
+    for (let step = 0; step < 60 && ok; step++) {
+      const r = rand();
+      const before = g;
+      if (r < 0.3 && g.hand.length > 0) {
+        const i = Math.floor(rand() * g.hand.length);
+        const kind = kindOf(g.hand[i]);
+        if (kind === "land") lands++;
+        g = play(g, i, kind);
+      } else if (r < 0.5) {
+        g = nextTurn(g); turns++; lands = 0;
+      } else if (r < 0.6 && canDraw(g)) {
+        g = draw(g);
+      } else {
+        const zones: Zone[] = ["hand", "battlefield", "graveyard"];
+        const from = zones[Math.floor(rand() * 3)];
+        if (g[from].length === 0) continue;
+        let to = zones[Math.floor(rand() * 3)];
+        if (to === from) to = zones[(zones.indexOf(from) + 1) % 3];
+        g = moveCard(g, from, Math.floor(rand() * g[from].length), to);
+      }
+      if (sorted(everything(g)) !== sorted(deck)) { ok = false; why = "cards changed"; }
+      else if (g.turn !== turns) { ok = false; why = `turn ${g.turn} vs ${turns}`; }
+      else if (g.landDrops !== lands) { ok = false; why = `land drops ${g.landDrops} vs ${lands}`; }
+      else if (before === g) { ok = false; why = "the game wasn't replaced"; }
+    }
+  }
+  check("300 random games never lose or make a card, and the turn and land drop stay right", ok, why);
+}
+
+console.log(`\n${pass}/${pass + fail} passed`);
+process.exit(fail === 0 ? 0 : 1);
