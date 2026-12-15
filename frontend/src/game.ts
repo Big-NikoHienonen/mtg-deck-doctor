@@ -3,13 +3,15 @@
 // in opening.ts.
 //
 // This is a goldfish: nobody else is at the table, and nothing here reads a card's text. You move the cards by
-// hand, so an effect that isn't a move you can make (a search, a counter, a trigger) isn't played. The module
-// keeps count of the turn and of the land drop, and nothing else is enforced: a second land in a turn is allowed
-// and shows as over the limit, because cards like Exploration allow it.
+// hand, so an effect that isn't a move you can make (a counter, a trigger) isn't played. A search of the library
+// is one of the moves: `takeFromLibrary` takes a card to the hand or the battlefield, and `shuffleLibrary` is the
+// shuffle after it. The module keeps count of the turn and of the land drop, and nothing else is enforced: a second
+// land in a turn is allowed and shows as over the limit, because cards like Exploration allow it.
 //
 // Cards are names, and a deck holds many of the same name, so a card in a zone is found by its place in the list.
 
-import type { Opening } from "./opening";
+// The ".ts" lets Node load this file for the tests, which import a value from opening.ts.
+import { shuffled, type Opening, type Random } from "./opening.ts";
 
 // How many lands a turn lets you play from your hand.
 export const LAND_DROPS = 1;
@@ -80,6 +82,23 @@ export function moveCard(game: Game, from: Zone, index: number, to: Zone): Game 
   const source = game[from];
   if (!Number.isInteger(index) || index < 0 || index >= source.length) throw new Error(`There is no card ${index} in the ${from}.`);
   return { ...game, [from]: source.filter((_, i) => i !== index), [to]: [...game[to], source[index]] };
+}
+
+// Where a card taken from the library goes.
+export type Fetched = "hand" | "battlefield";
+
+// Takes the card at `index` of the library, as a search of it does, to the hand or the battlefield, where it arrives
+// last. The card isn't played from the hand, so a land taken onto the battlefield doesn't use the land drop. The
+// rest of the library keeps its order; the shuffle that follows a search is `shuffleLibrary`.
+export function takeFromLibrary(game: Game, index: number, to: Fetched): Game {
+  if (to !== "hand" && to !== "battlefield") throw new Error(`A card from the library can't go to the ${to}.`);
+  if (!Number.isInteger(index) || index < 0 || index >= game.library.length) throw new Error(`There is no card ${index} in the library.`);
+  return { ...game, library: game.library.filter((_, i) => i !== index), [to]: [...game[to], game.library[index]] };
+}
+
+// Shuffles the library, every order as likely as any other.
+export function shuffleLibrary(game: Game, random: Random): Game {
+  return { ...game, library: shuffled(game.library, random) };
 }
 
 // Plays the card at `index` of the hand by its kind. A land counts as a land drop.

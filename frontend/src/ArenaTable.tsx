@@ -1,26 +1,46 @@
 import { useEffect, useRef, useState, type CSSProperties, type HTMLAttributes } from "react";
 import { Link, useParams } from "react-router-dom";
 import { getCardInfoBatch, getDeck, UNREACHABLE, type CardInfo, type Deck } from "./api";
-import { LAND_DROPS, battlefieldOf, canDraw, cardKind, colorsOnBattlefield, draw, moveCard, nextTurn, overLandDrop, play, startGame, type Game, type Zone } from "./game";
+import { LAND_DROPS, battlefieldOf, canDraw, cardKind, colorsOnBattlefield, draw, moveCard, nextTurn, overLandDrop, play, shuffleLibrary, startGame, takeFromLibrary, type Fetched, type Game, type Zone } from "./game";
+import ManaCost from "./ManaCost";
 import ManaPips from "./ManaPips";
 import { HAND_SIZE, bottomCount, canMulligan, deal, keep, keepSize, mulligan, secureRandom, type Opening } from "./opening";
 import { placePreview, previewSize, type Box, type Prefer } from "./preview";
 import { cardImageUrl } from "./printings";
+import { filterEntries, libraryEntries, typeCounts, type LibraryEntry } from "./search";
 import "./arena.css";
 
 const cards = (n: number) => `${n} ${n === 1 ? "card" : "cards"}`;
 const now = () => performance.now();
 
 // A card looked at closely: the zone it is in and its place in that zone's list as the page shows it. The opening
-// hand, before the game, is a zone of its own, and so is the command zone.
-type ZoomState = { zone: Zone | "opening" | "command"; pos: number };
+// hand, before the game, is a zone of its own, and so are the command zone and the list of a library search.
+type ZoomState = { zone: Zone | "opening" | "command" | "library"; pos: number };
 // A card of a zone: its name, and its place in the zone's list in the game.
 type Entry = { name: string; index: number };
 type ZoomAction = { label: string; primary?: boolean; run: () => void };
 // The game as it was before a move, for undo.
 type Snapshot = { game: Game; note: string };
+// A library search while it is open: what is typed and the type chosen to narrow the list, and the cards taken so far.
+type Taken = { name: string; to: Fetched };
+type SearchState = { query: string; type: string | null; took: Taken[] };
 
-const ZONE_LABEL: Record<ZoomState["zone"], string> = { opening: "Hand", hand: "Hand", battlefield: "Battlefield", graveyard: "Graveyard", command: "Command zone" };
+const ZONE_LABEL: Record<ZoomState["zone"], string> = { opening: "Hand", hand: "Hand", battlefield: "Battlefield", graveyard: "Graveyard", command: "Command zone", library: "Library" };
+const TAKEN_TO: Record<Fetched, string> = { hand: "to your hand", battlefield: "onto the battlefield" };
+
+// What was taken, for a message: "Sol Ring to your hand, Forest ×2 onto the battlefield". A message with more than
+// `max` of them says how many cards instead.
+function tookText(took: Taken[], max = Infinity): string {
+  const groups = new Map<string, { taken: Taken; n: number }>();
+  for (const t of took) {
+    const key = `${t.to}|${t.name}`;
+    const group = groups.get(key);
+    if (group) group.n++;
+    else groups.set(key, { taken: t, n: 1 });
+  }
+  if (groups.size > max) return `${took.length} cards`;
+  return [...groups.values()].map(({ taken, n }) => `${taken.name}${n > 1 ? ` ×${n}` : ""} ${TAKEN_TO[taken.to]}`).join(", ");
+}
 
 // How long the pointer rests on a card before its preview shows, so that sweeping across the hand doesn't flicker.
 const HOVER_DELAY = 120;
@@ -33,6 +53,7 @@ const SETTLE_MS = 350;
 // The table: a deck's opening hand, and then a game played alone. The deck's 99 cards are shuffled and seven are
 // drawn; you keep the hand or mulligan, as often as you like (opening.ts). Once you keep, the game starts at turn 1,
 // and you draw, play cards and move them to the graveyard by hand (game.ts). The commander waits in the command zone.
+// You can search the library for a card and take it to your hand or the battlefield (search.ts lists and filters it).
 export default function ArenaTable() {
   const { deckId } = useParams<{ deckId: string }>();
   // undefined while it loads, null if there is no such deck among yours.
@@ -52,6 +73,9 @@ export default function ArenaTable() {
   const [past, setPast] = useState<Snapshot[]>([]);
   const [zoom, setZoom] = useState<ZoomState | null>(null);
   const opener = useRef<HTMLElement | null>(null);
+  // The library search, while it is open, and what opened it.
+  const [search, setSearch] = useState<SearchState | null>(null);
+  const searchOpener = useRef<HTMLElement | null>(null);
   // The card the mouse rests on, and where it is, for the large preview beside it.
   const [hover, setHover] = useState<{ name: string; box: Box; prefer: Prefer } | null>(null);
   const hoverTimer = useRef(0);
@@ -76,6 +100,7 @@ export default function ArenaTable() {
     setPast([]);
     setNote("");
     setZoom(null);
+    setSearch(null);
     setError(null);
     (async () => {
       try {
@@ -108,10 +133,16 @@ export default function ArenaTable() {
   const fieldOthers = game ? game.battlefield.map((_, i) => i).filter((i) => !landPlaces.has(i)) : [];
   const fieldOrder = [...fieldLands, ...fieldOthers];
 
+  // The library search: what the library holds, by name, narrowed by what is typed and the type chosen.
+  const typeLineOf = (name: string) => info?.[name]?.typeLine;
+  const searchAll = game && search ? libraryEntries(game.library) : [];
+  const searchList = search ? filterEntries(searchAll, search.query, search.type, typeLineOf) : [];
+
   // The cards of a zone in the order they are shown, which is the order the arrows of the large view walk.
   function entriesOf(zone: ZoomState["zone"]): Entry[] {
     if (zone === "opening") return (opening?.hand ?? []).map((name, index) => ({ name, index }));
     if (zone === "command") return deck && deck.commander ? [{ name: deck.commander, index: 0 }] : [];
+    if (zone === "library") return searchList.map((e) => ({ name: e.name, index: e.index }));
     if (!game) return [];
     if (zone === "hand") return game.hand.map((name, index) => ({ name, index }));
     if (zone === "battlefield") return fieldOrder.map((index) => ({ name: game.battlefield[index], index }));
@@ -260,6 +291,7 @@ export default function ArenaTable() {
     setPast([]);
     setNote("");
     setZoom(null);
+    setSearch(null);
   }
 
   function takeMulligan() {
@@ -321,7 +353,69 @@ export default function ArenaTable() {
     setZoom(null);
   }
 
-  // Cmd+Z or Ctrl+Z takes back the last move, unless the large view is open.
+  // ---- searching the library. Each card taken is a move of its own, so Undo takes them back one at a time, and the
+  // search stays open for the next card. Closing it shuffles the library if a card was taken, as the rules say.
+
+  function openSearch(from: HTMLElement) {
+    searchOpener.current = from;
+    setSearch({ query: "", type: null, took: [] });
+  }
+
+  function takeCard(index: number, to: Fetched) {
+    if (!game || !search) return;
+    const name = game.library[index];
+    commit(takeFromLibrary(game, index, to), `Took ${name} from your library ${TAKEN_TO[to]}.`);
+    setSearch({ ...search, took: [...search.took, { name, to }] });
+  }
+
+  function closeSearch() {
+    if (!search) return;
+    if (game && search.took.length > 0) {
+      commit(shuffleLibrary(game, secureRandom), `Searched your library: ${tookText(search.took, 5)}. Library shuffled.`);
+    }
+    setSearch(null);
+    searchOpener.current?.focus({ preventScroll: true });
+  }
+
+  function undoTake() {
+    if (!search || search.took.length === 0) return;
+    undo();
+    setSearch({ ...search, took: search.took.slice(0, -1) });
+  }
+
+  // While the search is open: Escape clears what is typed, and then closes it, and Cmd+Z or Ctrl+Z takes back the last
+  // card taken. The page behind it doesn't scroll.
+  const closeSearchRef = useRef(closeSearch);
+  const undoTakeRef = useRef(undoTake);
+  useEffect(() => {
+    closeSearchRef.current = closeSearch;
+    undoTakeRef.current = undoTake;
+  });
+  const searchOpen = search !== null;
+  useEffect(() => {
+    if (!searchOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      // A card looked at closely from the list has its own keys.
+      if (document.querySelector(".ar-zoom")) return;
+      const typing = e.target instanceof HTMLInputElement;
+      if (e.key === "Escape") {
+        if (typing && (e.target as HTMLInputElement).value) setSearch((s) => (s ? { ...s, query: "" } : s));
+        else closeSearchRef.current();
+      } else if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "z" && !typing) {
+        e.preventDefault();
+        undoTakeRef.current();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.body.style.overflow = overflow;
+    };
+  }, [searchOpen]);
+
+  // Cmd+Z or Ctrl+Z takes back the last move, unless the large view or the library search is open.
   const undoRef = useRef(undo);
   useEffect(() => {
     undoRef.current = undo;
@@ -330,7 +424,7 @@ export default function ArenaTable() {
   useEffect(() => {
     if (!playing) return;
     const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "z" && !document.querySelector(".ar-zoom")) {
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "z" && !document.querySelector(".ar-zoom, .ar-search")) {
         e.preventDefault();
         undoRef.current();
       }
@@ -375,6 +469,12 @@ export default function ArenaTable() {
   function actionsFor(zone: ZoomState["zone"], entry: Entry): ZoomAction[] | undefined {
     if (!game || zone === "opening" || zone === "command") return undefined;
     const { name, index } = entry;
+    if (zone === "library") {
+      return [
+        { label: "To hand", primary: true, run: () => takeCard(index, "hand") },
+        { label: "To battlefield", run: () => takeCard(index, "battlefield") },
+      ];
+    }
     if (zone === "hand") {
       const kind = kindOf(name);
       const actions: ZoomAction[] = [{ label: kind === "land" ? "Play land" : kind === "spell" ? "Cast" : "Play", primary: true, run: () => playCard(index) }];
@@ -415,6 +515,7 @@ export default function ArenaTable() {
 
   const title = deck.name || deck.commander || "Your deck";
   const imageOf = (name: string) => cardImageUrl(info?.[name]?.id, deck.printings[name], "normal");
+  const thumbOf = (name: string) => cardImageUrl(info?.[name]?.id, deck.printings[name], "small");
   const phase = game ? "playing" : !opening ? "loading" : bottom ? "bottoming" : "deciding";
   const need = opening ? bottomCount(opening.mulligans) : 0;
   const handNames = game ? game.hand : (opening?.hand ?? []);
@@ -501,9 +602,22 @@ export default function ArenaTable() {
             </div>
             <div className="ar-zone">
               <span className="ar-zone-label">Library</span>
-              <div className="ar-slot ar-library" aria-hidden="true">
-                <span className="ar-library-count">{library}</span>
-              </div>
+              {game ? (
+                <button
+                  type="button"
+                  className="ar-slot ar-library"
+                  aria-label={`Library, ${cards(library)}. Search it.`}
+                  disabled={library === 0}
+                  onClick={(e) => openSearch(e.currentTarget)}
+                >
+                  <span className="ar-library-count">{library}</span>
+                  {library > 0 && <span className="ar-library-hint">Search</span>}
+                </button>
+              ) : (
+                <div className="ar-slot ar-library" aria-hidden="true">
+                  <span className="ar-library-count">{library}</span>
+                </div>
+              )}
               <span className="ar-zone-note">{cards(library)}</span>
             </div>
             {game && (
@@ -641,6 +755,9 @@ export default function ArenaTable() {
             <button type="button" className="ar-btn" onClick={drawCard} disabled={!canDraw(game)} title={canDraw(game) ? undefined : "The library is empty."}>
               Draw
             </button>
+            <button type="button" className="ar-btn ar-search-btn" onClick={(e) => openSearch(e.currentTarget)} disabled={!canDraw(game)} title={canDraw(game) ? "Search your library for a card" : "The library is empty."}>
+              Search<span className="ar-search-btn-more"> library</span>
+            </button>
             <button type="button" className="ar-btn" onClick={undo} disabled={past.length === 0}>
               Undo
             </button>
@@ -648,7 +765,25 @@ export default function ArenaTable() {
         )}
       </div>
 
-      {hover && !zoom && <Preview name={hover.name} src={imageOf(hover.name)} box={hover.box} prefer={hover.prefer} />}
+      {game && search && (
+        <LibrarySearch
+          size={game.library.length}
+          entries={searchList}
+          types={typeCounts(searchAll, typeLineOf)}
+          search={search}
+          infoOf={(name) => info?.[name]}
+          thumbOf={thumbOf}
+          artOf={imageOf}
+          onQuery={(query) => setSearch({ ...search, query })}
+          onType={(type) => setSearch({ ...search, type })}
+          onTake={takeCard}
+          onLook={(pos, from) => openZoom("library", pos, from)}
+          onUndo={undoTake}
+          onClose={closeSearch}
+        />
+      )}
+
+      {hover && !zoom && !search && <Preview name={hover.name} src={imageOf(hover.name)} box={hover.box} prefer={hover.prefer} />}
 
       {zoom && zoomEntry && (
         <Zoom
@@ -668,8 +803,8 @@ export default function ArenaTable() {
 }
 
 // A card's art; until its Scryfall id is known, a frame with its name.
-function Face({ name, src }: { name: string; src: string | null }) {
-  return src ? <img src={src} alt="" draggable={false} /> : <span className="ar-missing">{name}</span>;
+function Face({ name, src, lazy = false }: { name: string; src: string | null; lazy?: boolean }) {
+  return src ? <img src={src} alt="" draggable={false} loading={lazy ? "lazy" : undefined} /> : <span className="ar-missing">{name}</span>;
 }
 
 // The large preview of the card the mouse rests on. It takes no pointer, so it never gets between the mouse and the
@@ -706,6 +841,135 @@ function FieldRow({ label, places, battlefield, offset, empty, imageOf, onOpen, 
           ))}
         </ul>
       )}
+    </div>
+  );
+}
+
+// The library search: a filter, the library by name with a button for each place a card can be taken to, and, on a wide
+// screen, the card the pointer rests on, large. It stays open while cards are taken.
+function LibrarySearch({ size, entries, types, search, infoOf, thumbOf, artOf, onQuery, onType, onTake, onLook, onUndo, onClose }: {
+  size: number;
+  entries: LibraryEntry[];
+  types: { type: string; cards: number }[];
+  search: SearchState;
+  infoOf: (name: string) => CardInfo | undefined;
+  thumbOf: (name: string) => string | null;
+  artOf: (name: string) => string | null;
+  onQuery: (query: string) => void;
+  onType: (type: string | null) => void;
+  onTake: (index: number, to: Fetched) => void;
+  onLook: (pos: number, from: HTMLElement) => void;
+  onUndo: () => void;
+  onClose: () => void;
+}) {
+  const panel = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const [shown, setShown] = useState<string | null>(null);
+  useEffect(() => {
+    // A keyboard gets the filter, ready to type in; a phone doesn't get its keyboard over the list.
+    if (window.matchMedia("(pointer: fine)").matches) input.current?.focus({ preventScroll: true });
+    else panel.current?.focus({ preventScroll: true });
+  }, []);
+  // A card taken takes its row away, and the focus with it: it goes to the panel, so the keys still work.
+  const taken = search.took.length;
+  useEffect(() => {
+    const p = panel.current;
+    if (p && !p.contains(document.activeElement)) p.focus({ preventScroll: true });
+  }, [taken]);
+  const current = entries.find((e) => e.name === shown) ?? entries[0];
+  const copies = entries.reduce((n, e) => n + e.count, 0);
+  const filtered = search.query.trim() !== "" || search.type !== null;
+  return (
+    <div className="ar-search" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div ref={panel} className="ar-search-panel" role="dialog" aria-modal="true" aria-label="Search your library" tabIndex={-1}>
+        <div className="ar-search-head">
+          <h2>
+            Search your library <small>{cards(size)}</small>
+          </h2>
+          <button type="button" className="ar-search-close" aria-label="Close" onClick={onClose}>
+            ×
+          </button>
+        </div>
+
+        <div className="ar-search-main">
+          <input
+            ref={input}
+            type="text"
+            className="ar-search-input"
+            value={search.query}
+            onChange={(e) => onQuery(e.target.value)}
+            placeholder="Filter by name or type"
+            aria-label="Filter the library by name or type"
+            autoComplete="off"
+            autoCorrect="off"
+            autoCapitalize="off"
+            spellCheck={false}
+          />
+          <div className="ar-search-chips" role="group" aria-label="Card type">
+            <button type="button" className="ar-chip" aria-pressed={search.type === null} onClick={() => onType(null)}>
+              All
+            </button>
+            {types.map((t) => (
+              <button key={t.type} type="button" className="ar-chip" aria-pressed={search.type === t.type} onClick={() => onType(search.type === t.type ? null : t.type)}>
+                {t.type} <small>{t.cards}</small>
+              </button>
+            ))}
+          </div>
+          <p className="ar-search-count" role="status">
+            {size === 0 ? "Your library is empty." : entries.length === 0 ? "Nothing in your library matches." : filtered ? `${cards(copies)} match.` : "Every card in your library, by name."}
+          </p>
+          <ul className="ar-search-list">
+            {entries.map((e, pos) => {
+              const info = infoOf(e.name);
+              return (
+                <li key={e.name} className="ar-search-row" onPointerEnter={(ev) => ev.pointerType === "mouse" && setShown(e.name)} onFocus={() => setShown(e.name)}>
+                  <button type="button" className="ar-search-thumb" aria-label={`${e.name}, look closer`} onClick={(ev) => onLook(pos, ev.currentTarget)}>
+                    <Face name={e.name} src={thumbOf(e.name)} lazy />
+                  </button>
+                  <div className="ar-search-info">
+                    <span className="ar-search-name">
+                      {e.name}
+                      {e.count > 1 && <small> ×{e.count}</small>}
+                    </span>
+                    <ManaCost cost={info?.manaCost} />
+                    <span className="ar-search-type">{info?.typeLine ?? ""}</span>
+                  </div>
+                  <div className="ar-search-acts">
+                    <button type="button" className="ar-btn ar-primary" aria-label={`Take ${e.name} to your hand`} onClick={() => onTake(e.index, "hand")}>
+                      To hand
+                    </button>
+                    <button type="button" className="ar-btn" aria-label={`Take ${e.name} onto the battlefield`} onClick={() => onTake(e.index, "battlefield")}>
+                      To battlefield
+                    </button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+
+        <div className="ar-search-view" aria-hidden="true">
+          {current && (
+            <div className="ar-search-art">
+              <Face name={current.name} src={artOf(current.name)} />
+            </div>
+          )}
+        </div>
+
+        <div className="ar-search-foot">
+          <p className={`ar-search-took${search.took.length === 0 ? " is-idle" : ""}`} role="status" aria-live="polite">
+            {search.took.length > 0 ? `Taken: ${tookText(search.took)}.` : "Take as many cards as you like, then close. Closing after a take shuffles your library."}
+          </p>
+          <div className="ar-search-foot-btns">
+            <button type="button" className="ar-btn" onClick={onUndo} disabled={search.took.length === 0}>
+              Undo take
+            </button>
+            <button type="button" className="ar-btn ar-primary" onClick={onClose}>
+              {search.took.length > 0 ? "Done, shuffle" : "Close"}
+            </button>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

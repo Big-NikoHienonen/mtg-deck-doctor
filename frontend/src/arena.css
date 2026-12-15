@@ -209,6 +209,43 @@ a.ar-deck:focus-visible {
   text-shadow: none;
 }
 
+/* In play the library is a button that opens the search. */
+button.ar-library {
+  display: block;
+  width: 100%;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+button.ar-library:disabled {
+  cursor: default;
+}
+
+button.ar-library:hover:not(:disabled) {
+  border-color: var(--accent-gold);
+}
+
+button.ar-library:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.ar-library-hint {
+  position: absolute;
+  right: 0;
+  bottom: 9%;
+  left: 0;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-align: center;
+  text-transform: uppercase;
+  color: var(--text);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7);
+}
+
 .ar-missing {
   display: flex;
   align-items: center;
@@ -926,6 +963,374 @@ a.ar-deck:focus-visible {
   .ar-zoom-art {
     height: auto;
     width: min(88vw, (100vh - 230px) * 0.7176);
+  }
+}
+
+/* ---- searching the library ---- */
+
+.ar-search {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(10, 8, 20, 0.78);
+}
+
+.ar-search-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-areas:
+    "head head"
+    "main view"
+    "foot foot";
+  width: min(1040px, 100%);
+  height: min(780px, 100%);
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: 0 16px 50px rgba(0, 0, 0, 0.6);
+  outline: none;
+}
+
+.ar-search-head {
+  grid-area: head;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--border);
+}
+
+.ar-search-head h2 {
+  margin: 0;
+  font-size: 18px;
+  line-height: 1.3;
+  font-weight: 700;
+}
+
+.ar-search-head h2 small {
+  margin-left: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.ar-search-close {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 24px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.ar-search-close:hover,
+.ar-chip:hover {
+  border-color: var(--accent-gold);
+}
+
+.ar-search-close:focus-visible,
+.ar-chip:focus-visible,
+.ar-search-thumb:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.ar-search-main {
+  grid-area: main;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  min-height: 0;
+  padding: 14px 20px 0;
+}
+
+.ar-search-input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 16px;
+}
+
+.ar-search-input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.ar-search-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ar-chip {
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ar-chip small {
+  margin-left: 4px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.ar-chip[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.ar-chip[aria-pressed="true"] small {
+  color: inherit;
+  opacity: 0.8;
+}
+
+.ar-search-count {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.ar-search-list {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  margin: 0 -20px;
+  padding: 0 20px 12px;
+  list-style: none;
+  overflow-y: auto;
+}
+
+.ar-search-row {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+}
+
+.ar-search-row:first-child {
+  border-top: none;
+}
+
+.ar-search-thumb {
+  width: 44px;
+  padding: 0;
+  border: none;
+  aspect-ratio: 488 / 680;
+  overflow: hidden;
+  border-radius: 4.75% / 3.4%;
+  background: color-mix(in srgb, black 30%, var(--surface));
+  cursor: pointer;
+}
+
+.ar-search-thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.ar-search-info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 10px;
+  min-width: 0;
+}
+
+.ar-search-name {
+  font-weight: 600;
+}
+
+.ar-search-name small {
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.ar-search-type {
+  flex-basis: 100%;
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-muted);
+}
+
+.ar-search-acts {
+  display: flex;
+  gap: 8px;
+}
+
+.ar-search-acts .ar-btn {
+  min-height: 36px;
+  padding: 0 12px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+/* The card the pointer rests on, large, where there is room for it. */
+.ar-search-view {
+  grid-area: view;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 14px 20px 14px 0;
+}
+
+.ar-search-art {
+  width: 100%;
+  aspect-ratio: 488 / 680;
+  overflow: hidden;
+  border-radius: 4.75% / 3.4%;
+  background: color-mix(in srgb, black 30%, var(--surface));
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55);
+}
+
+.ar-search-art img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.ar-search-foot {
+  grid-area: foot;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--border);
+}
+
+.ar-search-took {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-height: 42px;
+  margin: 0;
+  overflow-y: auto;
+  font-size: 13px;
+  line-height: 21px;
+  color: var(--text-muted);
+}
+
+.ar-search-foot-btns {
+  display: flex;
+  flex: none;
+  gap: 8px;
+}
+
+@media (max-width: 760px) {
+  .ar-search {
+    padding: 0;
+  }
+
+  .ar-search-panel {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "head"
+      "main"
+      "foot";
+    width: 100%;
+    height: 100%;
+    border: none;
+    border-radius: 0;
+  }
+
+  .ar-search-view {
+    display: none;
+  }
+
+  .ar-search-head {
+    padding: 10px 16px;
+  }
+
+  .ar-search-main {
+    padding: 12px 16px 0;
+  }
+
+  /* The types are one row to swipe along, so that the list keeps the height. */
+  .ar-search-chips {
+    flex: none;
+    flex-wrap: nowrap;
+    margin: 0 -16px;
+    padding: 0 16px 2px;
+    overflow-x: auto;
+  }
+
+  .ar-chip {
+    flex: none;
+  }
+
+  /* The hint for an empty search is for a mouse; on a phone the room goes to the list. */
+  .ar-search-took.is-idle {
+    display: none;
+  }
+
+  .ar-search-list {
+    margin: 0 -16px;
+    padding: 0 16px 12px;
+  }
+
+  .ar-search-row {
+    grid-template-columns: 44px minmax(0, 1fr);
+    row-gap: 8px;
+  }
+
+  .ar-search-acts {
+    grid-column: 1 / -1;
+  }
+
+  .ar-search-acts .ar-btn {
+    flex: 1 1 0;
+    min-height: 44px;
+  }
+
+  .ar-search-foot {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+  }
+
+  .ar-search-foot-btns .ar-btn {
+    flex: 1 1 0;
+  }
+}
+
+@media (max-width: 640px) {
+  /* Four buttons in a row on a phone: the word "library" is in the library button already. */
+  .ar-search-btn-more {
+    display: none;
   }
 }
 

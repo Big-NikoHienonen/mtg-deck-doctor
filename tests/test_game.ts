@@ -6,9 +6,9 @@
  *     node tests/test_game.ts
  */
 
-import { LAND_DROPS, battlefieldOf, canDraw, cardKind, colorsOnBattlefield, draw, moveCard, nextTurn, overLandDrop, play, startGame } from "../frontend/src/game.ts";
+import { LAND_DROPS, battlefieldOf, canDraw, cardKind, colorsOnBattlefield, draw, moveCard, nextTurn, overLandDrop, play, shuffleLibrary, startGame, takeFromLibrary } from "../frontend/src/game.ts";
 import type { Game, Kind, Zone } from "../frontend/src/game.ts";
-import { deal, keep, mulligan } from "../frontend/src/opening.ts";
+import { deal, keep, mulligan, shuffled } from "../frontend/src/opening.ts";
 
 let pass = 0, fail = 0;
 const check = (name: string, ok: unknown, detail = "") => { ok ? pass++ : fail++; console.log((ok ? "PASS " : "FAIL ") + name + (detail ? `  [${detail}]` : "")); };
@@ -160,6 +160,43 @@ const keptAfterTwo = (() => {
   check("a land put onto the battlefield with a move doesn't use the land drop", put.landDrops === 0 && put.battlefield[0] === "Forest");
 }
 
+// ---- searching the library
+{
+  const g: Game = { hand: ["H1", "H2"], library: ["L0", "L1", "L2", "Forest", "L4"], battlefield: ["B1"], graveyard: ["G1"], turn: 3, onThePlay: false, landDrops: 1 };
+  const toHand = takeFromLibrary(g, 1, "hand");
+  check("a card taken to the hand leaves the library", toHand.library.join() === "L0,L2,Forest,L4");
+  check("a card taken to the hand arrives last", toHand.hand.join() === "H1,H2,L1");
+  const toField = takeFromLibrary(g, 3, "battlefield");
+  check("a card taken to the battlefield arrives last", toField.battlefield.join() === "B1,Forest" && toField.library.join() === "L0,L1,L2,L4");
+  check("the rest of the library keeps its order", takeFromLibrary(g, 0, "hand").library.join() === "L1,L2,Forest,L4" && takeFromLibrary(g, 4, "hand").library.join() === "L0,L1,L2,Forest");
+  check("a land taken to the battlefield doesn't use the land drop", toField.landDrops === 1 && takeFromLibrary({ ...g, landDrops: 0 }, 3, "battlefield").landDrops === 0);
+  check("a take leaves the other zones, the turn and the turn order alone", toHand.battlefield === g.battlefield && toHand.graveyard === g.graveyard && toHand.turn === 3 && toHand.onThePlay === false && toField.hand === g.hand && toField.graveyard === g.graveyard);
+  check("a take doesn't change the game it is given", g.library.length === 5 && g.hand.length === 2 && g.battlefield.length === 1);
+  check("a take returns a new game", toHand !== g);
+  check("the first card is taken", takeFromLibrary(g, 0, "hand").hand.join() === "H1,H2,L0");
+  check("the last card is taken", takeFromLibrary(g, 4, "battlefield").battlefield.join() === "B1,L4");
+  check("a place past the end can't be taken", throws(() => takeFromLibrary(g, 5, "hand")));
+  check("a negative place can't be taken", throws(() => takeFromLibrary(g, -1, "hand")));
+  check("a fractional place can't be taken", throws(() => takeFromLibrary(g, 1.5, "hand")));
+  check("nothing can be taken from an empty library", throws(() => takeFromLibrary({ ...g, library: [] }, 0, "hand")));
+  check("a card can't be taken to the graveyard or the library", throws(() => takeFromLibrary(g, 1, "graveyard" as never)) && throws(() => takeFromLibrary(g, 1, "library" as never)));
+  check("taking every card empties the library and loses none", (() => { let x = g; for (let i = 0; i < g.library.length && x.library.length > 0; i++) x = takeFromLibrary(x, 0, "hand"); return x.library.length === 0 && sorted(everything(x)) === sorted(everything(g)); })());
+
+  const rand = seeded(5);
+  const s = shuffleLibrary(g, rand);
+  check("a shuffle keeps the same cards in the library", sorted(s.library) === sorted(g.library) && s.library.length === g.library.length);
+  check("a shuffle leaves the other zones and the counts alone", s.hand === g.hand && s.battlefield === g.battlefield && s.graveyard === g.graveyard && s.turn === g.turn && s.landDrops === g.landDrops && s.onThePlay === g.onThePlay);
+  check("a shuffle doesn't change the game it is given", g.library.join() === "L0,L1,L2,Forest,L4" && s !== g);
+  check("a shuffle is the one opening.ts makes", shuffleLibrary(g, seeded(8)).library.join() === shuffled(g.library, seeded(8)).join());
+  check("a shuffle changes the order", (() => { const big: Game = { ...g, library: deck.slice() }; return shuffleLibrary(big, seeded(3)).library.join() !== big.library.join(); })());
+  check("an empty library shuffles to an empty one", shuffleLibrary({ ...g, library: [] }, rand).library.length === 0);
+  // Every card is as likely to land in each place.
+  const places = Array.from({ length: 4 }, () => new Array(4).fill(0));
+  const r2 = seeded(21);
+  for (let i = 0; i < 8000; i++) shuffleLibrary({ ...g, library: ["a", "b", "c", "d"] }, r2).library.forEach((card, place) => places[card.charCodeAt(0) - 97][place]++);
+  check("a shuffle puts each card in each place about equally often", places.every((row) => row.every((n) => n > 1800 && n < 2200)), JSON.stringify(places));
+}
+
 // ---- reading the table
 {
   const g: Game = { hand: [], library: [], battlefield: ["Forest", "Card 1", "Island", "Card 5", "Forest"], graveyard: [], turn: 1, onThePlay: true, landDrops: 0 };
@@ -198,6 +235,10 @@ const keptAfterTwo = (() => {
         g = nextTurn(g); turns++; lands = 0;
       } else if (r < 0.6 && canDraw(g)) {
         g = draw(g);
+      } else if (r < 0.68 && g.library.length > 0) {
+        g = takeFromLibrary(g, Math.floor(rand() * g.library.length), rand() < 0.5 ? "hand" : "battlefield");
+      } else if (r < 0.72) {
+        g = shuffleLibrary(g, rand);
       } else {
         const zones: Zone[] = ["hand", "battlefield", "graveyard"];
         const from = zones[Math.floor(rand() * 3)];
