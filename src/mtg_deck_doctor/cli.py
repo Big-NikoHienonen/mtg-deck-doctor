@@ -1,4 +1,4 @@
-"""Account commands, run on the machine that holds the data (see users.py for why there is no sign-up).
+"""Account and backup commands, run on the machine that holds the data (see users.py for why there is no sign-up).
 
     mtg-deck-doctor create-user EMAIL       make an account (--username NAME); the first one takes the decks that have no owner here
     mtg-deck-doctor set-username EMAIL NAME give an account a username, or a new one
@@ -6,9 +6,15 @@
     mtg-deck-doctor revoke-sessions EMAIL   sign the user out everywhere, keeping the password
     mtg-deck-doctor claim-decks EMAIL       give every deck that has no owner here to this account
     mtg-deck-doctor list-users
+    mtg-deck-doctor backup [PATH]           write the data that can't be rebuilt to one .tar.gz (PATH can be a folder)
+    mtg-deck-doctor restore PATH            put the files of a backup back (--overwrite replaces files that exist)
 
 A deck "has no owner here" when it has none, or when its owner is an account that doesn't exist on this
 machine, as with decks copied from your own computer to a server.
+
+A backup is one `.tar.gz` of the data that can't be rebuilt (see backup.py). `backup` takes a file name, or a
+folder to put a dated file in; a relative path means the folder the command was typed in, not the project's.
+`restore` refuses to replace a file that exists unless you pass `--overwrite`, and never deletes one.
 
 The password is asked for with a prompt that doesn't show it, and never taken from the command line,
 where it would stay in the shell's history. `--password-stdin` reads it from standard input instead, for a
@@ -25,7 +31,9 @@ import os
 import sys
 from pathlib import Path
 
-from mtg_deck_doctor import users
+import tempfile
+
+from mtg_deck_doctor import backup, users
 from mtg_deck_doctor.deck import claim_unowned_decks
 
 
@@ -120,8 +128,36 @@ def _list_users(_: argparse.Namespace) -> None:
         print(f"{user.email}  {user.username or '(no username)'}  made {user.created_at[:10]}  last signed in {user.last_login_at[:10] if user.last_login_at else 'never'}")
 
 
+def _count(n: int, noun: str) -> str:
+    return f"{n} {noun}" if n == 1 else f"{n} {noun}s"
+
+
+def _backup(args: argparse.Namespace) -> None:
+    target = args.start / args.path if args.path else Path(tempfile.gettempdir())
+    if target.is_dir():
+        target = target / backup.default_name()
+    try:
+        names = backup.make_backup(target)
+    except ValueError as err:
+        raise SystemExit(str(err))
+    decks = sum(1 for n in names if n.startswith("decks/"))
+    accounts = sum(1 for n in names if n.startswith("users/"))
+    print(f"Wrote {target} ({target.stat().st_size // 1024 + 1} KB): {_count(decks, 'deck')}, {_count(accounts, 'account')}, {_count(len(names), 'file')} in all.")
+    print("It holds password hashes and the key that signs sign-in cookies. Keep it private.")
+
+
+def _restore(args: argparse.Namespace) -> None:
+    try:
+        names = backup.restore_backup(args.start / args.path, overwrite=args.overwrite)
+    except ValueError as err:
+        raise SystemExit(str(err))
+    print(f"Put back {_count(len(names), 'file')} from {args.path} into data/. Files that aren't in the backup were left alone.")
+
+
 def main(argv: list[str] | None = None) -> None:
     # The data folder is relative to the project, so run from there whatever folder the command was typed in.
+    # A path typed on the command line still means the folder the command was typed in.
+    start = Path.cwd()
     os.chdir(Path(__file__).resolve().parents[2])
     _drop_root()
 
@@ -145,6 +181,14 @@ def main(argv: list[str] | None = None) -> None:
     set_username.add_argument("username")
     set_username.set_defaults(handler=_set_username)
     commands.add_parser("list-users", help="list the accounts").set_defaults(handler=_list_users)
+    make = commands.add_parser("backup", help="write the data that can't be rebuilt to one file")
+    make.add_argument("path", nargs="?", help="a file or a folder to write it to (default: a dated file in the temporary folder)")
+    make.set_defaults(handler=_backup)
+    put_back = commands.add_parser("restore", help="put the files of a backup back into data/")
+    put_back.add_argument("path", help="the backup file")
+    put_back.add_argument("--overwrite", action="store_true", help="replace files that are already there")
+    put_back.set_defaults(handler=_restore)
 
     args = parser.parse_args(argv)
+    args.start = start
     args.handler(args)

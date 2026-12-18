@@ -168,6 +168,51 @@ docker run -d --name mtg-deck-doctor -p 8080:8080 -e ANTHROPIC_API_KEY=<your key
 docker exec -it -u app mtg-deck-doctor mtg-deck-doctor create-user you@example.com --username YourName
 ```
 
+### Back up the data
+
+The accounts, the decks, your collection and the key that signs sign-in cookies live on one Fly volume, `mtg_deck_doctor_data`, on one Machine. If the volume is lost, so is all of it. Keep two copies: snapshots on Fly, and a file on your computer.
+
+**What a backup holds.** `users/`, `decks/`, `suggestions/`, `cuts/`, `discoveries/`, `collection.json`, `new_commanders.json`, `usage.jsonl` and `session_secret`. It leaves out the six cache files (about 12 MB), which the app rebuilds from Scryfall and EDHREC. A backup is a single `.tar.gz` of well under 1 MB. `tests/test_backup.py` fails if the app starts writing a file in `data/` that is on neither list.
+
+**Snapshots on Fly.** Fly snapshots a volume daily and keeps each snapshot for 5 days. Raise that to 30 days, then check that the snapshots exist:
+
+```bash
+fly volumes list -a mtg-deck-doctor
+fly volumes update <volume id> --scheduled-snapshots --snapshot-retention 30 -a mtg-deck-doctor
+fly volumes snapshots list <volume id> -a mtg-deck-doctor
+```
+
+A snapshot is in the same Fly account as the volume, so it doesn't cover losing the account, and it restores the whole volume, not one deck. To restore, stop the Machine, then clone it with the volume restored from a snapshot (`last` is the newest). Destroy the old Machine once the clone works:
+
+```bash
+fly machine list -a mtg-deck-doctor
+fly machine stop <machine id> -a mtg-deck-doctor
+fly machine clone <machine id> --from-snapshot last -a mtg-deck-doctor
+fly machine destroy <old machine id> -a mtg-deck-doctor
+```
+
+**A file on your computer.** `backup.sh` has the Machine write a backup, copies it to your computer, checks that it reads, and deletes the copy on the Machine:
+
+```bash
+./backup.sh                  # into ~/Backups/mtg-deck-doctor
+./backup.sh ~/some/folder    # into another folder
+```
+
+Each run makes a new dated file, and nothing is deleted, so old backups stay until you remove them. Run it after a session that made decks you would mind losing, and before a deploy that changes how data is stored. It needs `fly auth login` first.
+
+A backup holds password hashes and the key that signs sign-in cookies, so keep it private. The default folder and the file are readable by you only, and are outside this repository, which is public. Don't commit a backup. If the folder syncs to a cloud service, encrypt the file first, for example with `gpg -c <file>`.
+
+**Restore from a file.** The `restore` command puts every file of the backup back into `data/`. It refuses an archive that holds anything else, or a path outside `data/`, before it writes anything. Without `--overwrite`, it refuses to touch a file that exists and changes nothing. It never deletes, so a deck made after the backup stays. On the Machine:
+
+```bash
+fly ssh sftp put ~/Backups/mtg-deck-doctor/<file>.tar.gz /tmp/restore.tar.gz -a mtg-deck-doctor
+fly ssh console -a mtg-deck-doctor -C "chown app:app /tmp/restore.tar.gz"
+fly ssh console -a mtg-deck-doctor -u app -C "/app/.venv/bin/mtg-deck-doctor restore /tmp/restore.tar.gz --overwrite"
+fly ssh console -a mtg-deck-doctor -u app -C "rm /tmp/restore.tar.gz"
+```
+
+The backup's `session_secret` replaces the server's, so a browser that signed in with the old key has to sign in again. The app reads its files on every request, so it needs no restart. To restore on your computer, run `uv run mtg-deck-doctor restore <file>.tar.gz`.
+
 ## AI usage and limits
 
 The Doctor's model calls are the app's only real running cost, so they are metered:
@@ -269,7 +314,8 @@ cd frontend && npx tsc -b && npm run lint
 | `src/mtg_deck_doctor/hardening.py` | The request volume limit, the request size limit and the security headers. |
 | `src/mtg_deck_doctor/moderation.py` | The profanity check for usernames and deck names. |
 | `docker-entrypoint.sh` | Starts the container as root only to hand `data/` to `app`, then drops root. |
-| `src/mtg_deck_doctor/users.py`, `cli.py` | The accounts (files, password hashes), and the commands that make them. |
+| `src/mtg_deck_doctor/users.py`, `cli.py` | The accounts (files, password hashes), and the commands that make them and that run backups. |
+| `src/mtg_deck_doctor/backup.py`, `backup.sh` | Backup and restore of the data folder, and the script that copies a backup from Fly to your computer. |
 | `src/mtg_deck_doctor/tool_loop.py` | Every model call, with prompts, the chat's tools, and checks on what the model returns. |
 | `src/mtg_deck_doctor/edhrec.py`, `card_cache.py`, `game_changers.py` | EDHREC and Scryfall clients with local caches. |
 | `frontend/src/DeckView.tsx` | The deck page. |
@@ -280,7 +326,7 @@ cd frontend && npx tsc -b && npm run lint
 
 ## Data
 
-Decks, your collection, and API caches are stored as JSON files under `data/`. The folder is git-ignored and is created as you use the app. There is no database, so the app is for one person. Keep `data/` on a disk that persists.
+Decks, your collection, and API caches are stored as JSON files under `data/`. The folder is git-ignored and is created as you use the app. There is no database, so the app is for one person. Keep `data/` on a disk that persists, and back it up (see [Back up the data](#back-up-the-data)).
 
 ## Limits
 
