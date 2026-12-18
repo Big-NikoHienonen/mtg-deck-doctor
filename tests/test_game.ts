@@ -6,8 +6,8 @@
  *     node tests/test_game.ts
  */
 
-import { LAND_DROPS, battlefieldOf, canDraw, cardKind, colorsOnBattlefield, draw, moveCard, nextTurn, overLandDrop, play, shuffleLibrary, startGame, takeFromLibrary } from "../frontend/src/game.ts";
-import type { Game, Kind, Zone } from "../frontend/src/game.ts";
+import { LAND_DROPS, PLACES, arrangeTop, battlefieldOf, canDraw, cardKind, colorsOnBattlefield, draw, moveCard, nextTurn, overLandDrop, play, putOnLibrary, shuffleLibrary, startGame, takeFromLibrary } from "../frontend/src/game.ts";
+import type { Game, Kind, Look, Place, Zone } from "../frontend/src/game.ts";
 import { deal, keep, mulligan, shuffled } from "../frontend/src/opening.ts";
 
 let pass = 0, fail = 0;
@@ -197,6 +197,94 @@ const keptAfterTwo = (() => {
   check("a shuffle puts each card in each place about equally often", places.every((row) => row.every((n) => n > 1800 && n < 2200)), JSON.stringify(places));
 }
 
+// ---- looking at the top of the library
+{
+  const g: Game = { hand: ["H1", "H2"], library: ["L0", "L1", "L2", "Forest", "L4"], battlefield: ["B1"], graveyard: ["G1"], turn: 3, onThePlay: false, landDrops: 1 };
+  const plan = (...steps: [number, Place][]): Look[] => steps.map(([index, to]) => ({ index, to }));
+  const lib = (game: Game) => game.library.join();
+
+  check("every card back on top, in the order it was, changes nothing", lib(arrangeTop(g, plan([0, "top"], [1, "top"], [2, "top"]))) === lib(g) && arrangeTop(g, plan([0, "top"])).hand.join() === "H1,H2");
+  check("the cards that stay on top go back in plan order, the first on top", lib(arrangeTop(g, plan([2, "top"], [0, "top"], [1, "top"]))) === "L2,L0,L1,Forest,L4");
+  check("a card sent to the bottom goes below the rest of the library", lib(arrangeTop(g, plan([0, "bottom"], [1, "top"], [2, "top"]))) === "L1,L2,Forest,L4,L0");
+  check("cards sent to the bottom go in plan order, the last at the very bottom", lib(arrangeTop(g, plan([1, "bottom"], [0, "bottom"]))) === "L2,Forest,L4,L1,L0");
+  check("the rest of the library, below the cards looked at, keeps its order", lib(arrangeTop(g, plan([0, "bottom"]))) === "L1,L2,Forest,L4,L0");
+  check("cards sent to a zone arrive last in it, in plan order", (() => {
+    const x = arrangeTop(g, plan([2, "hand"], [0, "hand"], [1, "graveyard"]));
+    return x.hand.join() === "H1,H2,L2,L0" && x.graveyard.join() === "G1,L1" && lib(x) === "Forest,L4";
+  })());
+  check("a dig: some to the hand, one to each zone, one to the bottom", (() => {
+    const x = arrangeTop(g, plan([0, "hand"], [1, "graveyard"], [2, "bottom"], [3, "battlefield"]));
+    return x.hand.join() === "H1,H2,L0" && x.graveyard.join() === "G1,L1" && x.battlefield.join() === "B1,Forest" && lib(x) === "L4,L2";
+  })());
+  check("a surveil: some to the graveyard, the rest on top in the order chosen", (() => {
+    const x = arrangeTop(g, plan([1, "top"], [0, "graveyard"], [2, "top"]));
+    return lib(x) === "L1,L2,Forest,L4" && x.graveyard.join() === "G1,L0";
+  })());
+  check("all the cards of the library can be looked at", (() => {
+    const x = arrangeTop(g, plan([4, "hand"], [3, "bottom"], [2, "top"], [1, "graveyard"], [0, "battlefield"]));
+    return x.hand.join() === "H1,H2,L4" && lib(x) === "L2,Forest" && x.graveyard.join() === "G1,L1" && x.battlefield.join() === "B1,L0";
+  })());
+  check("a library of one card can be looked at", lib(arrangeTop({ ...g, library: ["Only"] }, plan([0, "bottom"]))) === "Only" && arrangeTop({ ...g, library: ["Only"] }, plan([0, "hand"])).library.length === 0);
+  check("a land put onto the battlefield from the top doesn't use the land drop", arrangeTop({ ...g, landDrops: 0 }, plan([3, "battlefield"], [0, "top"], [1, "top"], [2, "top"])).landDrops === 0);
+  check("a look leaves the turn, the land drop and the turn order alone", (() => { const x = arrangeTop(g, plan([0, "hand"], [1, "bottom"])); return x.turn === 3 && x.landDrops === 1 && x.onThePlay === false; })());
+  check("a look doesn't change the game it is given", (() => { arrangeTop(g, plan([0, "hand"], [1, "graveyard"], [2, "bottom"])); return lib(g) === "L0,L1,L2,Forest,L4" && g.hand.join() === "H1,H2" && g.graveyard.join() === "G1" && g.battlefield.join() === "B1"; })());
+  check("a look returns a new game", arrangeTop(g, plan([0, "top"])) !== g);
+  check("a look loses and makes no card", (() => { const x = arrangeTop(g, plan([3, "hand"], [0, "bottom"], [2, "graveyard"], [1, "top"])); return sorted(everything(x)) === sorted(everything(g)); })());
+  check("a look at nothing is refused", throws(() => arrangeTop(g, [])));
+  check("a look at more cards than the library has is refused", throws(() => arrangeTop(g, plan([0, "top"], [1, "top"], [2, "top"], [3, "top"], [4, "top"], [5, "top"]))));
+  check("a look at an empty library is refused", throws(() => arrangeTop({ ...g, library: [] }, plan([0, "top"]))));
+  check("a plan that names a card twice is refused", throws(() => arrangeTop(g, plan([0, "top"], [0, "hand"]))));
+  check("a plan that leaves out one of the cards is refused", throws(() => arrangeTop(g, plan([0, "top"], [2, "top"]))));
+  check("a plan that names a card below the ones looked at is refused", throws(() => arrangeTop(g, plan([0, "top"], [1, "top"], [3, "top"]))));
+  check("a negative or fractional place is refused", throws(() => arrangeTop(g, plan([-1, "top"]))) && throws(() => arrangeTop(g, plan([0.5, "top"]))));
+  check("a card can't be sent anywhere else", throws(() => arrangeTop(g, plan([0, "exile" as never]))) && throws(() => arrangeTop(g, plan([0, "library" as never]))));
+  check("a refused plan changes nothing", (() => { try { arrangeTop(g, plan([0, "hand"], [0, "top"])); } catch { /* refused */ } return lib(g) === "L0,L1,L2,Forest,L4" && g.hand.length === 2; })());
+  check("every place a card can go is one the plan accepts", PLACES.length === 5 && PLACES.every((to) => !throws(() => arrangeTop(g, plan([0, to])))));
+
+  // Random plans: the cards looked at are the ones that move, and nothing else.
+  const rand = seeded(31);
+  let ok = true, why = "";
+  for (let run = 0; run < 400 && ok; run++) {
+    const big: Game = { hand: ["h"], library: Array.from({ length: 12 }, (_, i) => `c${i}`), battlefield: ["b"], graveyard: ["g"], turn: 2, onThePlay: true, landDrops: 0 };
+    const n = 1 + Math.floor(rand() * 12);
+    const order = shuffled(Array.from({ length: n }, (_, i) => i), rand);
+    const steps = order.map((index) => ({ index, to: PLACES[Math.floor(rand() * PLACES.length)] }));
+    const x = arrangeTop(big, steps);
+    const sent = (to: Place) => steps.filter((s) => s.to === to).map((s) => big.library[s.index]);
+    if (sorted(everything(x)) !== sorted(everything(big))) { ok = false; why = "cards changed"; }
+    else if (x.library.join() !== [...sent("top"), ...big.library.slice(n), ...sent("bottom")].join()) { ok = false; why = `library ${x.library.join()}`; }
+    else if (x.hand.join() !== ["h", ...sent("hand")].join() || x.graveyard.join() !== ["g", ...sent("graveyard")].join() || x.battlefield.join() !== ["b", ...sent("battlefield")].join()) { ok = false; why = "a zone"; }
+    else if (x.library.length !== big.library.length - sent("hand").length - sent("graveyard").length - sent("battlefield").length) { ok = false; why = "count"; }
+  }
+  check("400 random plans move only the cards looked at, to where the plan says", ok, why);
+}
+
+// ---- putting a card back on the library
+{
+  const g: Game = { hand: ["X", "Y", "X"], library: ["L0", "L1"], battlefield: ["B1", "B2"], graveyard: ["G1"], turn: 3, onThePlay: false, landDrops: 1 };
+  const top = putOnLibrary(g, "hand", 1, "top");
+  check("a card put on top becomes the top of the library", top.library.join() === "Y,L0,L1" && top.hand.join() === "X,X");
+  const bottom = putOnLibrary(g, "hand", 0, "bottom");
+  check("a card put on the bottom becomes the last of the library", bottom.library.join() === "L0,L1,X" && bottom.hand.join() === "Y,X");
+  check("the card at the place is the one that moves, not the first of that name", putOnLibrary(g, "hand", 2, "top").hand.join() === "X,Y");
+  check("a card put on top is the next one drawn", draw(top).hand.join() === "X,X,Y");
+  check("a card can come from the battlefield or the graveyard", putOnLibrary(g, "battlefield", 1, "top").library.join() === "B2,L0,L1" && putOnLibrary(g, "graveyard", 0, "bottom").library.join() === "L0,L1,G1" && putOnLibrary(g, "graveyard", 0, "bottom").graveyard.length === 0);
+  check("a card can go onto an empty library", putOnLibrary({ ...g, library: [] }, "hand", 0, "top").library.join() === "X" && putOnLibrary({ ...g, library: [] }, "hand", 0, "bottom").library.join() === "X");
+  check("the other zones, the turn and the land drop are left alone", top.battlefield.join() === "B1,B2" && top.graveyard.join() === "G1" && top.turn === 3 && top.landDrops === 1);
+  check("the game it is given isn't changed", g.hand.join() === "X,Y,X" && g.library.join() === "L0,L1");
+  check("no card is lost or made", sorted(everything(top)) === sorted(everything(g)) && sorted(everything(bottom)) === sorted(everything(g)));
+  check("a place past the end, a negative one and a fractional one are refused", throws(() => putOnLibrary(g, "hand", 3, "top")) && throws(() => putOnLibrary(g, "hand", -1, "top")) && throws(() => putOnLibrary(g, "hand", 0.5, "top")));
+  check("a card can only go on the top or the bottom", throws(() => putOnLibrary(g, "hand", 0, "middle" as never)));
+  check("a card can't come from the library itself", throws(() => putOnLibrary(g, "library" as never, 0, "top")));
+  check("Brainstorm: draw three, put two back", (() => {
+    let x: Game = { ...g, hand: ["A"], library: ["D1", "D2", "D3", "D4"] };
+    for (let i = 0; i < 3; i++) x = draw(x);
+    x = putOnLibrary(x, "hand", 1, "top");
+    x = putOnLibrary(x, "hand", 1, "top");
+    return x.hand.join() === "A,D3" && x.library.join() === "D2,D1,D4" && sorted(everything(x)) === sorted(["A", "D1", "D2", "D3", "D4", "B1", "B2", "G1"]);
+  })());
+}
+
 // ---- reading the table
 {
   const g: Game = { hand: [], library: [], battlefield: ["Forest", "Card 1", "Island", "Card 5", "Forest"], graveyard: [], turn: 1, onThePlay: true, landDrops: 0 };
@@ -239,6 +327,13 @@ const keptAfterTwo = (() => {
         g = takeFromLibrary(g, Math.floor(rand() * g.library.length), rand() < 0.5 ? "hand" : "battlefield");
       } else if (r < 0.72) {
         g = shuffleLibrary(g, rand);
+      } else if (r < 0.77 && g.library.length > 0) {
+        const n = 1 + Math.floor(rand() * Math.min(g.library.length, 8));
+        g = arrangeTop(g, shuffled(Array.from({ length: n }, (_, i) => i), rand).map((index) => ({ index, to: PLACES[Math.floor(rand() * PLACES.length)] })));
+      } else if (r < 0.82) {
+        const from = (["hand", "battlefield", "graveyard"] as const)[Math.floor(rand() * 3)];
+        if (g[from].length === 0) continue;
+        g = putOnLibrary(g, from, Math.floor(rand() * g[from].length), rand() < 0.5 ? "top" : "bottom");
       } else {
         const zones: Zone[] = ["hand", "battlefield", "graveyard"];
         const from = zones[Math.floor(rand() * 3)];

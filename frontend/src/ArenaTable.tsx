@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type CSSProperties, type HTMLAttributes } from "react";
 import { Link, useParams } from "react-router-dom";
 import { getCardInfoBatch, getDeck, UNREACHABLE, type CardInfo, type Deck } from "./api";
-import { LAND_DROPS, battlefieldOf, canDraw, cardKind, colorsOnBattlefield, draw, moveCard, nextTurn, overLandDrop, play, shuffleLibrary, startGame, takeFromLibrary, type Fetched, type Game, type Zone } from "./game";
+import { LAND_DROPS, PLACES, arrangeTop, battlefieldOf, canDraw, cardKind, colorsOnBattlefield, draw, moveCard, nextTurn, overLandDrop, play, putOnLibrary, shuffleLibrary, startGame, takeFromLibrary, type Fetched, type Game, type Place, type Zone } from "./game";
+import { clampCount, isUntouched, lookNote, moveRow, resizeLook, setPlace, startLook, summarize, type LookRow } from "./look";
 import ManaCost from "./ManaCost";
 import ManaPips from "./ManaPips";
 import { HAND_SIZE, bottomCount, canMulligan, deal, keep, keepSize, mulligan, secureRandom, type Opening } from "./opening";
@@ -14,8 +15,9 @@ const cards = (n: number) => `${n} ${n === 1 ? "card" : "cards"}`;
 const now = () => performance.now();
 
 // A card looked at closely: the zone it is in and its place in that zone's list as the page shows it. The opening
-// hand, before the game, is a zone of its own, and so are the command zone and the list of a library search.
-type ZoomState = { zone: Zone | "opening" | "command" | "library"; pos: number };
+// hand, before the game, is a zone of its own, and so are the command zone, the list of a library search and the
+// cards looked at on top of the library.
+type ZoomState = { zone: Zone | "opening" | "command" | "library" | "look"; pos: number };
 // A card of a zone: its name, and its place in the zone's list in the game.
 type Entry = { name: string; index: number };
 type ZoomAction = { label: string; primary?: boolean; run: () => void };
@@ -25,7 +27,12 @@ type Snapshot = { game: Game; note: string };
 type Taken = { name: string; to: Fetched };
 type SearchState = { query: string; type: string | null; took: Taken[] };
 
-const ZONE_LABEL: Record<ZoomState["zone"], string> = { opening: "Hand", hand: "Hand", battlefield: "Battlefield", graveyard: "Graveyard", command: "Command zone", library: "Library" };
+const ZONE_LABEL: Record<ZoomState["zone"], string> = { opening: "Hand", hand: "Hand", battlefield: "Battlefield", graveyard: "Graveyard", command: "Command zone", library: "Library", look: "Top of library" };
+const PLACE_LABEL: Record<Place, string> = { top: "Top", bottom: "Bottom", hand: "Hand", battlefield: "Battlefield", graveyard: "Graveyard" };
+// How many cards a look at the top starts with, and the most that the next look starts with after one: a look at a
+// few cards is likely to be repeated (Sensei's Top), and a look at most of the library is not.
+const LOOK_START = 3;
+const LOOK_REMEMBERED = 10;
 const TAKEN_TO: Record<Fetched, string> = { hand: "to your hand", battlefield: "onto the battlefield" };
 
 // What was taken, for a message: "Sol Ring to your hand, Forest ×2 onto the battlefield". A message with more than
@@ -53,7 +60,8 @@ const SETTLE_MS = 350;
 // The table: a deck's opening hand, and then a game played alone. The deck's 99 cards are shuffled and seven are
 // drawn; you keep the hand or mulligan, as often as you like (opening.ts). Once you keep, the game starts at turn 1,
 // and you draw, play cards and move them to the graveyard by hand (game.ts). The commander waits in the command zone.
-// You can search the library for a card and take it to your hand or the battlefield (search.ts lists and filters it).
+// You can search the library for a card and take it to your hand or the battlefield (search.ts lists and filters it),
+// look at the top cards of the library and decide where each goes (look.ts), and put a card back on the library.
 export default function ArenaTable() {
   const { deckId } = useParams<{ deckId: string }>();
   // undefined while it loads, null if there is no such deck among yours.
@@ -76,6 +84,11 @@ export default function ArenaTable() {
   // The library search, while it is open, and what opened it.
   const [search, setSearch] = useState<SearchState | null>(null);
   const searchOpener = useRef<HTMLElement | null>(null);
+  // A look at the top of the library, while it is open: a row for each card, in the order they go. The number of cards
+  // it was last opened with is kept for the next time, if it was small.
+  const [look, setLook] = useState<LookRow[] | null>(null);
+  const [lookCount, setLookCount] = useState(LOOK_START);
+  const lookOpener = useRef<HTMLElement | null>(null);
   // The card the mouse rests on, and where it is, for the large preview beside it.
   const [hover, setHover] = useState<{ name: string; box: Box; prefer: Prefer } | null>(null);
   const hoverTimer = useRef(0);
@@ -101,6 +114,7 @@ export default function ArenaTable() {
     setNote("");
     setZoom(null);
     setSearch(null);
+    setLook(null);
     setError(null);
     (async () => {
       try {
@@ -143,6 +157,8 @@ export default function ArenaTable() {
     if (zone === "opening") return (opening?.hand ?? []).map((name, index) => ({ name, index }));
     if (zone === "command") return deck && deck.commander ? [{ name: deck.commander, index: 0 }] : [];
     if (zone === "library") return searchList.map((e) => ({ name: e.name, index: e.index }));
+    // The cards looked at, in the order of the rows; an entry's index is its row.
+    if (zone === "look") return (look ?? []).map((row, index) => ({ name: game?.library[row.index] ?? "", index }));
     if (!game) return [];
     if (zone === "hand") return game.hand.map((name, index) => ({ name, index }));
     if (zone === "battlefield") return fieldOrder.map((index) => ({ name: game.battlefield[index], index }));
@@ -292,6 +308,7 @@ export default function ArenaTable() {
     setNote("");
     setZoom(null);
     setSearch(null);
+    setLook(null);
   }
 
   function takeMulligan() {
@@ -383,6 +400,59 @@ export default function ArenaTable() {
     setSearch({ ...search, took: search.took.slice(0, -1) });
   }
 
+  // ---- looking at the top of the library. Nothing moves until Done, which is one move that Undo takes back. Cancel, and
+  // Escape, leave the library as it was. Looking doesn't shuffle.
+
+  function openLook(from: HTMLElement) {
+    if (!game || game.library.length === 0) return;
+    lookOpener.current = from;
+    setLook(startLook(clampCount(lookCount, game.library.length)));
+  }
+
+  function lookAt(count: number) {
+    if (!game || !look) return;
+    const n = clampCount(count, game.library.length);
+    setLookCount(n <= LOOK_REMEMBERED ? n : LOOK_START);
+    setLook(resizeLook(look, n));
+  }
+
+  function setLookPlace(pos: number, to: Place) {
+    setLook((rows) => rows && setPlace(rows, pos, to));
+  }
+
+  function moveLookRow(pos: number, by: -1 | 1) {
+    setLook((rows) => rows && moveRow(rows, pos, by));
+  }
+
+  function closeLook(apply: boolean) {
+    if (!look) return;
+    if (apply && game && !isUntouched(look)) commit(arrangeTop(game, look), lookNote(look, (i) => game.library[i]));
+    setLook(null);
+    lookOpener.current?.focus({ preventScroll: true });
+  }
+
+  // While a look is open: Escape closes it without changing anything, and the page behind it doesn't scroll.
+  const closeLookRef = useRef(closeLook);
+  useEffect(() => {
+    closeLookRef.current = closeLook;
+  });
+  const lookOpen = look !== null;
+  useEffect(() => {
+    if (!lookOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      // A card looked at closely from the list has its own keys.
+      if (document.querySelector(".ar-zoom")) return;
+      if (e.key === "Escape") closeLookRef.current(false);
+    };
+    window.addEventListener("keydown", onKey);
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.body.style.overflow = overflow;
+    };
+  }, [lookOpen]);
+
   // While the search is open: Escape clears what is typed, and then closes it, and Cmd+Z or Ctrl+Z takes back the last
   // card taken. The page behind it doesn't scroll.
   const closeSearchRef = useRef(closeSearch);
@@ -465,10 +535,31 @@ export default function ArenaTable() {
     if (game) commit(moveCard(game, from, index, to), message);
   }
 
+  // Puts a card of a zone back on the library, as Brainstorm puts back two cards of the hand.
+  function putBack(from: Zone, index: number, name: string): ZoomAction[] {
+    return [
+      { label: "To top of library", run: () => game && commit(putOnLibrary(game, from, index, "top"), `Put ${name} on top of your library.`) },
+      { label: "To bottom of library", run: () => game && commit(putOnLibrary(game, from, index, "bottom"), `Put ${name} on the bottom of your library.`) },
+    ];
+  }
+
   // What can be done with the card looked at closely.
   function actionsFor(zone: ZoomState["zone"], entry: Entry): ZoomAction[] | undefined {
     if (!game || zone === "opening" || zone === "command") return undefined;
     const { name, index } = entry;
+    if (zone === "look") {
+      const labels: Record<Place, string> = { top: "On top", bottom: "To bottom", hand: "To hand", battlefield: "To battlefield", graveyard: "To graveyard" };
+      const now = look?.[index]?.to;
+      // The choice made so far is the highlighted one. Choosing closes the large view, back to the list.
+      return PLACES.map((to) => ({
+        label: labels[to],
+        primary: to === now,
+        run: () => {
+          setLookPlace(index, to);
+          closeZoom();
+        },
+      }));
+    }
     if (zone === "library") {
       return [
         { label: "To hand", primary: true, run: () => takeCard(index, "hand") },
@@ -480,17 +571,19 @@ export default function ArenaTable() {
       const actions: ZoomAction[] = [{ label: kind === "land" ? "Play land" : kind === "spell" ? "Cast" : "Play", primary: true, run: () => playCard(index) }];
       if (kind !== "permanent") actions.push({ label: kind === "land" ? "Onto battlefield, no land drop" : "Onto battlefield", run: () => moveTo("hand", index, "battlefield", `${name} is on the battlefield.`) });
       actions.push({ label: "Discard", run: () => moveTo("hand", index, "graveyard", `Discarded ${name}.`) });
-      return actions;
+      return [...actions, ...putBack("hand", index, name)];
     }
     if (zone === "battlefield") {
       return [
         { label: "Back to hand", run: () => moveTo("battlefield", index, "hand", `${name} went back to your hand.`) },
         { label: "To graveyard", run: () => moveTo("battlefield", index, "graveyard", `${name} went to the graveyard.`) },
+        ...putBack("battlefield", index, name),
       ];
     }
     return [
       { label: "Back to hand", run: () => moveTo("graveyard", index, "hand", `${name} returned to your hand.`) },
       { label: "Onto battlefield", run: () => moveTo("graveyard", index, "battlefield", `${name} returned to the battlefield.`) },
+      ...putBack("graveyard", index, name),
     ];
   }
 
@@ -758,6 +851,10 @@ export default function ArenaTable() {
             <button type="button" className="ar-btn ar-search-btn" onClick={(e) => openSearch(e.currentTarget)} disabled={!canDraw(game)} title={canDraw(game) ? "Search your library for a card" : "The library is empty."}>
               Search<span className="ar-search-btn-more"> library</span>
             </button>
+            <button type="button" className="ar-btn ar-look-btn" onClick={(e) => openLook(e.currentTarget)} disabled={!canDraw(game)} title={canDraw(game) ? "Look at the top cards of your library" : "The library is empty."}>
+              <span className="ar-btn-long">Look at top</span>
+              <span className="ar-btn-short">Top</span>
+            </button>
             <button type="button" className="ar-btn" onClick={undo} disabled={past.length === 0}>
               Undo
             </button>
@@ -783,7 +880,25 @@ export default function ArenaTable() {
         />
       )}
 
-      {hover && !zoom && !search && <Preview name={hover.name} src={imageOf(hover.name)} box={hover.box} prefer={hover.prefer} />}
+      {game && look && (
+        <TopLook
+          size={game.library.length}
+          rows={look}
+          nameOf={(index) => game.library[index]}
+          infoOf={(name) => info?.[name]}
+          thumbOf={thumbOf}
+          artOf={imageOf}
+          untouched={isUntouched(look)}
+          onCount={lookAt}
+          onPlace={setLookPlace}
+          onMove={moveLookRow}
+          onLook={(pos, from) => openZoom("look", pos, from)}
+          onDone={() => closeLook(true)}
+          onCancel={() => closeLook(false)}
+        />
+      )}
+
+      {hover && !zoom && !search && !look && <Preview name={hover.name} src={imageOf(hover.name)} box={hover.box} prefer={hover.prefer} />}
 
       {zoom && zoomEntry && (
         <Zoom
@@ -966,6 +1081,179 @@ function LibrarySearch({ size, entries, types, search, infoOf, thumbOf, artOf, o
             </button>
             <button type="button" className="ar-btn ar-primary" onClick={onClose}>
               {search.took.length > 0 ? "Done, shuffle" : "Close"}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// A look at the top of the library: a row for each card, top first, with the buttons to send it somewhere and to move it
+// up or down the list, and, on a wide screen, the card the pointer rests on, large. Nothing moves until Done.
+function TopLook({ size, rows, nameOf, infoOf, thumbOf, artOf, untouched, onCount, onPlace, onMove, onLook, onDone, onCancel }: {
+  size: number;
+  rows: LookRow[];
+  nameOf: (index: number) => string;
+  infoOf: (name: string) => CardInfo | undefined;
+  thumbOf: (name: string) => string | null;
+  artOf: (name: string) => string | null;
+  untouched: boolean;
+  onCount: (count: number) => void;
+  onPlace: (pos: number, to: Place) => void;
+  onMove: (pos: number, by: -1 | 1) => void;
+  onLook: (pos: number, from: HTMLElement) => void;
+  onDone: () => void;
+  onCancel: () => void;
+}) {
+  const panel = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLUListElement>(null);
+  const [shown, setShown] = useState<number | null>(null);
+  const n = rows.length;
+  // What is typed in the count while it isn't a number to look at yet, such as an empty box. Otherwise the box shows n.
+  const [draft, setDraft] = useState<string | null>(null);
+  const step = (by: number) => {
+    setDraft(null);
+    onCount(n + by);
+  };
+  useEffect(() => {
+    // The panel, not the count: a phone doesn't get its keyboard over the list.
+    panel.current?.focus({ preventScroll: true });
+  }, []);
+  // A row that moves is moved in the page, and the browser may drop the focus from its button: it goes back to the same
+  // button, or, if the row can't go further, to the other one.
+  const moved = useRef<{ index: number; by: -1 | 1 } | null>(null);
+  useEffect(() => {
+    const m = moved.current;
+    if (!m) return;
+    moved.current = null;
+    const button = (by: -1 | 1) => list.current?.querySelector<HTMLButtonElement>(`[data-move="${m.index}:${by}"]`);
+    const same = button(m.by);
+    (same && !same.disabled ? same : button(m.by === 1 ? -1 : 1))?.focus({ preventScroll: true });
+  }, [rows]);
+  const current = rows.find((r) => r.index === shown) ?? rows[0];
+  return (
+    <div className="ar-search ar-look" onMouseDown={(e) => e.target === e.currentTarget && untouched && onCancel()}>
+      <div ref={panel} className="ar-search-panel" role="dialog" aria-modal="true" aria-label="Look at the top of your library" tabIndex={-1}>
+        <div className="ar-search-head">
+          <h2>
+            Top of your library <small>{cards(size)}</small>
+          </h2>
+          <button type="button" className="ar-search-close" aria-label="Cancel" onClick={onCancel}>
+            ×
+          </button>
+        </div>
+
+        <div className="ar-search-main">
+          <div className="ar-look-count">
+            <label htmlFor="ar-look-n">Look at the top</label>
+            <div className="ar-look-step">
+              <button type="button" className="ar-btn" aria-label="Look at one card fewer" disabled={n <= 1} onClick={() => step(-1)}>
+                −
+              </button>
+              <input
+                id="ar-look-n"
+                type="number"
+                inputMode="numeric"
+                min={1}
+                max={size}
+                value={draft ?? String(n)}
+                onChange={(e) => {
+                  const typed = Number.parseInt(e.target.value, 10);
+                  if (Number.isInteger(typed) && typed >= 1) {
+                    setDraft(null);
+                    onCount(typed);
+                  } else {
+                    setDraft(e.target.value);
+                  }
+                }}
+                onBlur={() => setDraft(null)}
+              />
+              <button type="button" className="ar-btn" aria-label="Look at one card more" disabled={n >= size} onClick={() => step(1)}>
+                +
+              </button>
+            </div>
+            <span>{n === 1 ? "card" : "cards"}</span>
+          </div>
+          <p className="ar-search-count">The top card is first. Cards you put back keep this order, the first nearest the top.</p>
+          <ul ref={list} className="ar-search-list">
+            {rows.map((row, pos) => {
+              const name = nameOf(row.index);
+              const info = infoOf(name);
+              return (
+                <li key={row.index} className={`ar-look-row${row.to === "top" ? "" : " is-sent"}`} onPointerEnter={(ev) => ev.pointerType === "mouse" && setShown(row.index)} onFocus={() => setShown(row.index)}>
+                  <button type="button" className="ar-search-thumb" aria-label={`${name}, look closer`} onClick={(ev) => onLook(pos, ev.currentTarget)}>
+                    <Face name={name} src={thumbOf(name)} lazy />
+                  </button>
+                  <div className="ar-search-info">
+                    <span className="ar-search-name">
+                      <span className="ar-look-pos" aria-hidden="true">
+                        {pos + 1}
+                      </span>
+                      {name}
+                    </span>
+                    <ManaCost cost={info?.manaCost} />
+                    <span className="ar-search-type">{info?.typeLine ?? ""}</span>
+                  </div>
+                  <div className="ar-look-move">
+                    <button
+                      type="button"
+                      className="ar-btn"
+                      aria-label={`Move ${name} up`}
+                      data-move={`${row.index}:-1`}
+                      disabled={pos === 0}
+                      onClick={() => {
+                        moved.current = { index: row.index, by: -1 };
+                        onMove(pos, -1);
+                      }}
+                    >
+                      ▲
+                    </button>
+                    <button
+                      type="button"
+                      className="ar-btn"
+                      aria-label={`Move ${name} down`}
+                      data-move={`${row.index}:1`}
+                      disabled={pos === n - 1}
+                      onClick={() => {
+                        moved.current = { index: row.index, by: 1 };
+                        onMove(pos, 1);
+                      }}
+                    >
+                      ▼
+                    </button>
+                  </div>
+                  <div className="ar-look-dest" role="group" aria-label={`Where ${name} goes`}>
+                    {PLACES.map((to) => (
+                      <button key={to} type="button" className="ar-chip" aria-pressed={row.to === to} onClick={() => onPlace(pos, to)}>
+                        {PLACE_LABEL[to]}
+                      </button>
+                    ))}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+
+        <div className="ar-search-view" aria-hidden="true">
+          {current && (
+            <div className="ar-search-art">
+              <Face name={nameOf(current.index)} src={artOf(nameOf(current.index))} />
+            </div>
+          )}
+        </div>
+
+        <div className="ar-search-foot">
+          <p className={`ar-search-took${untouched ? " is-idle" : ""}`} role="status" aria-live="polite">
+            {untouched ? "Choose where each card goes. Nothing moves until you press Done." : `${summarize(rows)}.`}
+          </p>
+          <div className="ar-search-foot-btns">
+            <button type="button" className="ar-btn" onClick={onCancel}>
+              Cancel
+            </button>
+            <button type="button" className="ar-btn ar-primary" onClick={onDone}>
+              Done
             </button>
           </div>
         </div>

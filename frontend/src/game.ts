@@ -5,7 +5,8 @@
 // This is a goldfish: nobody else is at the table, and nothing here reads a card's text. You move the cards by
 // hand, so an effect that isn't a move you can make (a counter, a trigger) isn't played. A search of the library
 // is one of the moves: `takeFromLibrary` takes a card to the hand or the battlefield, and `shuffleLibrary` is the
-// shuffle after it. The module keeps count of the turn and of the land drop, and nothing else is enforced: a second
+// shuffle after it. So is a look at the top cards (`arrangeTop`: scry, surveil, Dig Through Time), and so is putting a
+// card back on the library (`putOnLibrary`: Brainstorm). The module keeps count of the turn and of the land drop, and nothing else is enforced: a second
 // land in a turn is allowed and shows as over the limit, because cards like Exploration allow it.
 //
 // Cards are names, and a deck holds many of the same name, so a card in a zone is found by its place in the list.
@@ -99,6 +100,50 @@ export function takeFromLibrary(game: Game, index: number, to: Fetched): Game {
 // Shuffles the library, every order as likely as any other.
 export function shuffleLibrary(game: Game, random: Random): Game {
   return { ...game, library: shuffled(game.library, random) };
+}
+
+// Where a card looked at on top of the library can go: back on top or to the bottom of the library, or to a zone.
+export type Place = "top" | "bottom" | "hand" | "battlefield" | "graveyard";
+export const PLACES: readonly Place[] = ["top", "bottom", "hand", "battlefield", "graveyard"];
+
+// What is done with one of the cards on top: `index` is its place in the library as it is now (0 is the top card), and
+// `to` is where it goes.
+export type Look = { index: number; to: Place };
+
+// Looks at the top cards of the library and puts each one somewhere, as a scry, a surveil or a Dig Through Time does.
+// `plan` has an entry for each of the top cards, in the order they go: the cards that stay on top go back in that
+// order, the first of them on top, and the cards sent to the bottom go in that order too, the last of them at the very
+// bottom. A card sent to a zone arrives last in it, in plan order. The rest of the library isn't touched, and nothing
+// is shuffled. The cards aren't played, so a land put onto the battlefield doesn't use the land drop.
+export function arrangeTop(game: Game, plan: Look[]): Game {
+  const n = plan.length;
+  if (n === 0) throw new Error("There are no cards to look at.");
+  if (n > game.library.length) throw new Error(`The library has ${game.library.length} cards, not ${n}.`);
+  const seen = new Set<number>();
+  for (const { index, to } of plan) {
+    if (!PLACES.includes(to)) throw new Error(`A card from the library can't go to the ${to}.`);
+    if (!Number.isInteger(index) || index < 0 || index >= n || seen.has(index)) throw new Error(`The plan has to name each of the top ${n} cards once.`);
+    seen.add(index);
+  }
+  const at = (place: Place) => plan.filter((look) => look.to === place).map((look) => game.library[look.index]);
+  return {
+    ...game,
+    library: [...at("top"), ...game.library.slice(n), ...at("bottom")],
+    hand: [...game.hand, ...at("hand")],
+    battlefield: [...game.battlefield, ...at("battlefield")],
+    graveyard: [...game.graveyard, ...at("graveyard")],
+  };
+}
+
+// Puts the card at `index` of a zone on top of the library or on the bottom of it, as Brainstorm does with a card from
+// the hand. It becomes the next card you draw, or the last.
+export function putOnLibrary(game: Game, from: Zone, index: number, end: "top" | "bottom"): Game {
+  if (end !== "top" && end !== "bottom") throw new Error(`A card can't go to the ${end} of the library.`);
+  if (from !== "hand" && from !== "battlefield" && from !== "graveyard") throw new Error(`A card can't come from the ${from}.`);
+  const source = game[from];
+  if (!Number.isInteger(index) || index < 0 || index >= source.length) throw new Error(`There is no card ${index} in the ${from}.`);
+  const card = source[index];
+  return { ...game, [from]: source.filter((_, i) => i !== index), library: end === "top" ? [card, ...game.library] : [...game.library, card] };
 }
 
 // Plays the card at `index` of the hand by its kind. A land counts as a land drop.

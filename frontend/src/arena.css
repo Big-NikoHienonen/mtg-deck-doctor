@@ -960,6 +960,21 @@ button.ar-library:focus-visible {
     flex: 2 1 0;
   }
 
+  /* Five buttons don't fit in one row: Next turn and Draw on the first, then Search, Top and Undo. */
+  .ar-actions.is-play {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .ar-actions.is-play .ar-btn {
+    grid-column: span 2;
+  }
+
+  .ar-actions.is-play .ar-primary {
+    grid-column: span 4;
+  }
+
   .ar-zoom-art {
     height: auto;
     width: min(88vw, (100vh - 230px) * 0.7176);
@@ -1327,10 +1342,169 @@ button.ar-library:focus-visible {
   }
 }
 
+/* ---- looking at the top of the library ---- */
+
+/* The panel is the library search's, with its own rows. */
+.ar-look-count {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.ar-look-step {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ar-look-step .ar-btn {
+  min-width: 44px;
+  padding: 0;
+  font-size: 20px;
+}
+
+.ar-look-step input {
+  box-sizing: border-box;
+  width: 64px;
+  min-height: 44px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 700;
+  text-align: center;
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+
+.ar-look-step input::-webkit-outer-spin-button,
+.ar-look-step input::-webkit-inner-spin-button {
+  margin: 0;
+  -webkit-appearance: none;
+}
+
+.ar-look-step input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.ar-look-row {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  grid-template-areas:
+    "thumb info move"
+    "thumb dest dest";
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+
+.ar-look-row:first-child {
+  border-top: none;
+}
+
+.ar-look-row .ar-search-thumb {
+  grid-area: thumb;
+  align-self: start;
+}
+
+.ar-look-row .ar-search-info {
+  grid-area: info;
+}
+
+/* The place of the card in the list, which is also the order it goes back in. It lights up when the card goes somewhere. */
+.ar-look-pos {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  margin-right: 8px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, white 10%, var(--surface));
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.ar-look-row.is-sent .ar-look-pos {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.ar-look-move {
+  grid-area: move;
+  display: flex;
+  gap: 6px;
+}
+
+.ar-look-move .ar-btn {
+  min-width: 36px;
+  min-height: 36px;
+  padding: 0;
+  font-size: 12px;
+}
+
+.ar-look-dest {
+  grid-area: dest;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ar-look-dest .ar-chip {
+  min-height: 36px;
+}
+
+/* The button that opens a look says "Look at top", and "Top" where the bar is crowded. */
+.ar-btn-short {
+  display: none;
+}
+
+@media (max-width: 760px) {
+  .ar-look-row {
+    grid-template-areas:
+      "thumb info move"
+      "dest dest dest";
+  }
+
+  .ar-look-move .ar-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  /* The five places fit in one row of a phone, with a few pixels to spare; on a narrower one they wrap. */
+  .ar-look-dest {
+    gap: 4px;
+  }
+
+  .ar-look-dest .ar-chip {
+    flex: 1 1 auto;
+    min-height: 40px;
+    padding: 0 7px;
+  }
+}
+
 @media (max-width: 640px) {
   /* Four buttons in a row on a phone: the word "library" is in the library button already. */
   .ar-search-btn-more {
     display: none;
+  }
+
+  .ar-btn-long {
+    display: none;
+  }
+
+  .ar-btn-short {
+    display: inline;
   }
 }
 
