@@ -6,7 +6,7 @@
  *     node tests/test_game.ts
  */
 
-import { LAND_DROPS, PLACES, arrangeTop, battlefieldOf, canDraw, cardKind, colorsOnBattlefield, draw, moveCard, nextTurn, overLandDrop, play, putOnLibrary, shuffleLibrary, startGame, takeFromLibrary } from "../frontend/src/game.ts";
+import { LAND_DROPS, PLACES, arrangeTop, battlefieldOf, canDraw, cardKind, colorsOnBattlefield, draw, moveCard, nextTurn, overLandDrop, play, putOnLibrary, shuffleLibrary, startGame, takeFromLibrary, takeToTop } from "../frontend/src/game.ts";
 import type { Game, Kind, Look, Place, Zone } from "../frontend/src/game.ts";
 import { deal, keep, mulligan, shuffled } from "../frontend/src/opening.ts";
 
@@ -179,7 +179,10 @@ const keptAfterTwo = (() => {
   check("a negative place can't be taken", throws(() => takeFromLibrary(g, -1, "hand")));
   check("a fractional place can't be taken", throws(() => takeFromLibrary(g, 1.5, "hand")));
   check("nothing can be taken from an empty library", throws(() => takeFromLibrary({ ...g, library: [] }, 0, "hand")));
-  check("a card can't be taken to the graveyard or the library", throws(() => takeFromLibrary(g, 1, "graveyard" as never)) && throws(() => takeFromLibrary(g, 1, "library" as never)));
+  const toYard = takeFromLibrary(g, 2, "graveyard");
+  check("a card taken to the graveyard leaves the library and arrives last", toYard.library.join() === "L0,L1,Forest,L4" && toYard.graveyard.join() === "G1,L2");
+  check("a take to the graveyard leaves the other zones and the land drop alone", toYard.hand === g.hand && toYard.battlefield === g.battlefield && toYard.landDrops === 1);
+  check("a card can't be taken to the library or nowhere", throws(() => takeFromLibrary(g, 1, "library" as never)) && throws(() => takeFromLibrary(g, 1, "top" as never)) && throws(() => takeFromLibrary(g, 1, "" as never)));
   check("taking every card empties the library and loses none", (() => { let x = g; for (let i = 0; i < g.library.length && x.library.length > 0; i++) x = takeFromLibrary(x, 0, "hand"); return x.library.length === 0 && sorted(everything(x)) === sorted(everything(g)); })());
 
   const rand = seeded(5);
@@ -195,6 +198,25 @@ const keptAfterTwo = (() => {
   const r2 = seeded(21);
   for (let i = 0; i < 8000; i++) shuffleLibrary({ ...g, library: ["a", "b", "c", "d"] }, r2).library.forEach((card, place) => places[card.charCodeAt(0) - 97][place]++);
   check("a shuffle puts each card in each place about equally often", places.every((row) => row.every((n) => n > 1800 && n < 2200)), JSON.stringify(places));
+}
+
+// ---- searching for a card to put on top
+{
+  const g: Game = { hand: ["H1"], library: ["L0", "L1", "L2", "Forest", "L4", "L5", "L6"], battlefield: ["B1"], graveyard: ["G1"], turn: 3, onThePlay: false, landDrops: 1 };
+  const topped = takeToTop(g, 3, seeded(4));
+  check("the card taken is on top", topped.library[0] === "Forest");
+  check("no card is lost or made", topped.library.length === g.library.length && sorted(topped.library) === sorted(g.library));
+  check("the rest are shuffled", topped.library.slice(1).join() === shuffled(g.library.filter((c) => c !== "Forest"), seeded(4)).join());
+  check("the rest aren't left in their order", (() => { const big: Game = { ...g, library: deck.slice() }; return takeToTop(big, 50, seeded(3)).library.slice(1).join() !== big.library.filter((_, i) => i !== 50).join(); })());
+  check("the other zones, the turn and the land drop are left alone", topped.hand === g.hand && topped.battlefield === g.battlefield && topped.graveyard === g.graveyard && topped.turn === 3 && topped.landDrops === 1 && topped.onThePlay === false);
+  check("the game it is given isn't changed", g.library.join() === "L0,L1,L2,Forest,L4,L5,L6" && topped !== g);
+  check("any card can be put on top, the first and the last too", g.library.every((card, i) => takeToTop(g, i, seeded(i + 1)).library[0] === card));
+  check("the card put on top is the next one drawn", draw(topped).hand.join() === "H1,Forest");
+  check("a library of one card stays as it is", takeToTop({ ...g, library: ["Only"] }, 0, seeded(1)).library.join() === "Only");
+  check("a place past the end can't be put on top", throws(() => takeToTop(g, 7, seeded(1))));
+  check("a negative place can't be put on top", throws(() => takeToTop(g, -1, seeded(1))));
+  check("a fractional place can't be put on top", throws(() => takeToTop(g, 1.5, seeded(1))));
+  check("nothing can be put on top from an empty library", throws(() => takeToTop({ ...g, library: [] }, 0, seeded(1))));
 }
 
 // ---- looking at the top of the library
@@ -324,7 +346,9 @@ const keptAfterTwo = (() => {
       } else if (r < 0.6 && canDraw(g)) {
         g = draw(g);
       } else if (r < 0.68 && g.library.length > 0) {
-        g = takeFromLibrary(g, Math.floor(rand() * g.library.length), rand() < 0.5 ? "hand" : "battlefield");
+        g = takeFromLibrary(g, Math.floor(rand() * g.library.length), (["hand", "battlefield", "graveyard"] as const)[Math.floor(rand() * 3)]);
+      } else if (r < 0.7 && g.library.length > 0) {
+        g = takeToTop(g, Math.floor(rand() * g.library.length), rand);
       } else if (r < 0.72) {
         g = shuffleLibrary(g, rand);
       } else if (r < 0.77 && g.library.length > 0) {

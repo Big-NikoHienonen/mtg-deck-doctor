@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type HTMLAttributes } from "react";
 import { Link, useParams } from "react-router-dom";
 import { getCardInfoBatch, getDeck, UNREACHABLE, type CardInfo, type Deck } from "./api";
-import { LAND_DROPS, PLACES, arrangeTop, battlefieldOf, canDraw, cardKind, colorsOnBattlefield, draw, moveCard, nextTurn, overLandDrop, play, putOnLibrary, shuffleLibrary, startGame, takeFromLibrary, type Fetched, type Game, type Place, type Zone } from "./game";
+import { LAND_DROPS, PLACES, arrangeTop, battlefieldOf, canDraw, cardKind, colorsOnBattlefield, draw, moveCard, nextTurn, overLandDrop, play, putOnLibrary, shuffleLibrary, startGame, takeFromLibrary, takeToTop, type Fetched, type Game, type Place, type Zone } from "./game";
 import { clampCount, isUntouched, lookNote, moveRow, resizeLook, setPlace, startLook, summarize, type LookRow } from "./look";
 import ManaCost from "./ManaCost";
 import ManaPips from "./ManaPips";
@@ -33,7 +33,7 @@ const PLACE_LABEL: Record<Place, string> = { top: "Top", bottom: "Bottom", hand:
 // few cards is likely to be repeated (Sensei's Top), and a look at most of the library is not.
 const LOOK_START = 3;
 const LOOK_REMEMBERED = 10;
-const TAKEN_TO: Record<Fetched, string> = { hand: "to your hand", battlefield: "onto the battlefield" };
+const TAKEN_TO: Record<Fetched, string> = { hand: "to your hand", battlefield: "onto the battlefield", graveyard: "to the graveyard" };
 
 // What was taken, for a message: "Sol Ring to your hand, Forest ×2 onto the battlefield". A message with more than
 // `max` of them says how many cards instead.
@@ -371,7 +371,8 @@ export default function ArenaTable() {
   }
 
   // ---- searching the library. Each card taken is a move of its own, so Undo takes them back one at a time, and the
-  // search stays open for the next card. Closing it shuffles the library if a card was taken, as the rules say.
+  // search stays open for the next card. Closing it shuffles the library if a card was taken, as the rules say. Putting
+  // a card on top is the exception: the library is shuffled first, so it ends the search.
 
   function openSearch(from: HTMLElement) {
     searchOpener.current = from;
@@ -392,6 +393,25 @@ export default function ArenaTable() {
     }
     setSearch(null);
     searchOpener.current?.focus({ preventScroll: true });
+  }
+
+  // One move, which covers the shuffle that the cards taken before it would have got on closing.
+  function takeCardToTop(index: number) {
+    if (!game || !search) return;
+    const name = game.library[index];
+    const message =
+      search.took.length > 0
+        ? `Searched your library: ${tookText(search.took, 5)}. Shuffled, then put ${name} on top.`
+        : `Searched your library, shuffled it and put ${name} on top.`;
+    commit(takeToTop(game, index, secureRandom), message);
+    setSearch(null);
+    searchOpener.current?.focus({ preventScroll: true });
+  }
+
+  // A shuffle on its own, for a card that says to shuffle without searching.
+  function shuffleNow() {
+    if (!game) return;
+    commit(shuffleLibrary(game, secureRandom), "Shuffled your library.");
   }
 
   function undoTake() {
@@ -564,6 +584,8 @@ export default function ArenaTable() {
       return [
         { label: "To hand", primary: true, run: () => takeCard(index, "hand") },
         { label: "To battlefield", run: () => takeCard(index, "battlefield") },
+        { label: "To graveyard", run: () => takeCard(index, "graveyard") },
+        { label: "Shuffle, then on top", run: () => takeCardToTop(index) },
       ];
     }
     if (zone === "hand") {
@@ -712,6 +734,11 @@ export default function ArenaTable() {
                 </div>
               )}
               <span className="ar-zone-note">{cards(library)}</span>
+              {game && library > 1 && (
+                <button type="button" className="ar-linkbtn ar-shuffle" aria-label="Shuffle your library" onClick={shuffleNow}>
+                  Shuffle
+                </button>
+              )}
             </div>
             {game && (
               <div className="ar-zone">
@@ -874,6 +901,7 @@ export default function ArenaTable() {
           onQuery={(query) => setSearch({ ...search, query })}
           onType={(type) => setSearch({ ...search, type })}
           onTake={takeCard}
+          onTop={takeCardToTop}
           onLook={(pos, from) => openZoom("library", pos, from)}
           onUndo={undoTake}
           onClose={closeSearch}
@@ -962,7 +990,7 @@ function FieldRow({ label, places, battlefield, offset, empty, imageOf, onOpen, 
 
 // The library search: a filter, the library by name with a button for each place a card can be taken to, and, on a wide
 // screen, the card the pointer rests on, large. It stays open while cards are taken.
-function LibrarySearch({ size, entries, types, search, infoOf, thumbOf, artOf, onQuery, onType, onTake, onLook, onUndo, onClose }: {
+function LibrarySearch({ size, entries, types, search, infoOf, thumbOf, artOf, onQuery, onType, onTake, onTop, onLook, onUndo, onClose }: {
   size: number;
   entries: LibraryEntry[];
   types: { type: string; cards: number }[];
@@ -973,6 +1001,7 @@ function LibrarySearch({ size, entries, types, search, infoOf, thumbOf, artOf, o
   onQuery: (query: string) => void;
   onType: (type: string | null) => void;
   onTake: (index: number, to: Fetched) => void;
+  onTop: (index: number) => void;
   onLook: (pos: number, from: HTMLElement) => void;
   onUndo: () => void;
   onClose: () => void;
@@ -1051,10 +1080,22 @@ function LibrarySearch({ size, entries, types, search, infoOf, thumbOf, artOf, o
                   </div>
                   <div className="ar-search-acts">
                     <button type="button" className="ar-btn ar-primary" aria-label={`Take ${e.name} to your hand`} onClick={() => onTake(e.index, "hand")}>
-                      To hand
+                      Hand
                     </button>
                     <button type="button" className="ar-btn" aria-label={`Take ${e.name} onto the battlefield`} onClick={() => onTake(e.index, "battlefield")}>
-                      To battlefield
+                      Battlefield
+                    </button>
+                    <button type="button" className="ar-btn" aria-label={`Take ${e.name} to your graveyard`} onClick={() => onTake(e.index, "graveyard")}>
+                      Graveyard
+                    </button>
+                    <button
+                      type="button"
+                      className="ar-btn"
+                      aria-label={`Shuffle your library and put ${e.name} on top`}
+                      title="Shuffle your library, then put this card on top. This ends the search."
+                      onClick={() => onTop(e.index)}
+                    >
+                      Top
                     </button>
                   </div>
                 </li>
@@ -1073,7 +1114,7 @@ function LibrarySearch({ size, entries, types, search, infoOf, thumbOf, artOf, o
 
         <div className="ar-search-foot">
           <p className={`ar-search-took${search.took.length === 0 ? " is-idle" : ""}`} role="status" aria-live="polite">
-            {search.took.length > 0 ? `Taken: ${tookText(search.took)}.` : "Take as many cards as you like, then close. Closing after a take shuffles your library."}
+            {search.took.length > 0 ? `Taken: ${tookText(search.took)}.` : "Take as many cards as you like, then close, which shuffles your library. Top shuffles first and ends the search."}
           </p>
           <div className="ar-search-foot-btns">
             <button type="button" className="ar-btn" onClick={onUndo} disabled={search.took.length === 0}>

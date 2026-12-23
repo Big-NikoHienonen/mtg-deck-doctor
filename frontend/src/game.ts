@@ -86,15 +86,23 @@ export function moveCard(game: Game, from: Zone, index: number, to: Zone): Game 
 }
 
 // Where a card taken from the library goes.
-export type Fetched = "hand" | "battlefield";
+export type Fetched = "hand" | "battlefield" | "graveyard";
 
-// Takes the card at `index` of the library, as a search of it does, to the hand or the battlefield, where it arrives
-// last. The card isn't played from the hand, so a land taken onto the battlefield doesn't use the land drop. The
-// rest of the library keeps its order; the shuffle that follows a search is `shuffleLibrary`.
+// Takes the card at `index` of the library, as a search of it does, to the hand, the battlefield or the graveyard,
+// where it arrives last. The card isn't played from the hand, so a land taken onto the battlefield doesn't use the
+// land drop. The rest of the library keeps its order; the shuffle that follows a search is `shuffleLibrary`.
 export function takeFromLibrary(game: Game, index: number, to: Fetched): Game {
-  if (to !== "hand" && to !== "battlefield") throw new Error(`A card from the library can't go to the ${to}.`);
+  if (to !== "hand" && to !== "battlefield" && to !== "graveyard") throw new Error(`A card from the library can't go to the ${to}.`);
   if (!Number.isInteger(index) || index < 0 || index >= game.library.length) throw new Error(`There is no card ${index} in the library.`);
   return { ...game, library: game.library.filter((_, i) => i !== index), [to]: [...game[to], game.library[index]] };
+}
+
+// Takes the card at `index` of the library, shuffles the rest and puts the card on top, as a Vampiric Tutor does. It is
+// the next card you draw.
+export function takeToTop(game: Game, index: number, random: Random): Game {
+  if (!Number.isInteger(index) || index < 0 || index >= game.library.length) throw new Error(`There is no card ${index} in the library.`);
+  const rest = game.library.filter((_, i) => i !== index);
+  return { ...game, library: [game.library[index], ...shuffled(rest, random)] };
 }
 
 // Shuffles the library, every order as likely as any other.

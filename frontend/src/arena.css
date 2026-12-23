@@ -601,6 +601,20 @@ button.ar-library:focus-visible {
   text-decoration: underline;
 }
 
+/* Under the library's count. */
+.ar-shuffle {
+  align-self: center;
+  min-height: 28px;
+  padding: 0 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.ar-shuffle:hover {
+  text-decoration: underline;
+}
+
 /* ---- the battlefield ---- */
 
 .ar-zones {
@@ -1063,6 +1077,7 @@ button.ar-library:focus-visible {
 
 .ar-search-main {
   grid-area: main;
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -1212,6 +1227,18 @@ button.ar-library:focus-visible {
   white-space: nowrap;
 }
 
+/* A list too narrow for the four buttons beside the name puts them on a line of their own. */
+@container (max-width: 600px) {
+  .ar-search-row {
+    grid-template-columns: 44px minmax(0, 1fr);
+    row-gap: 8px;
+  }
+
+  .ar-search-acts {
+    grid-column: 1 / -1;
+  }
+}
+
 /* The card the pointer rests on, large, where there is room for it. */
 .ar-search-view {
   grid-area: view;
@@ -1316,18 +1343,15 @@ button.ar-library:focus-visible {
     padding: 0 16px 12px;
   }
 
-  .ar-search-row {
-    grid-template-columns: 44px minmax(0, 1fr);
-    row-gap: 8px;
-  }
-
+  /* The four places fit in one row of a phone, each as wide as its word needs. */
   .ar-search-acts {
-    grid-column: 1 / -1;
+    gap: 4px;
   }
 
   .ar-search-acts .ar-btn {
-    flex: 1 1 0;
+    flex: 1 1 auto;
     min-height: 44px;
+    padding: 0 7px;
   }
 
   .ar-search-foot {
