@@ -1,0 +1,86 @@
+/* The button that turns a double-faced card over (FlipButton.tsx). */
+
+.flip-icon {
+  flex: none;
+  width: 1.15em;
+  height: 1.15em;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* On a card in the grid or a stack: a round button over the art, clear of the name, the text and the numbers. */
+.flip-on-card {
+  position: absolute;
+  top: 13%;
+  right: 7%;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.66);
+  color: #fff;
+  font-size: 16px;
+  cursor: pointer;
+}
+
+.flip-on-card:hover {
+  background: rgba(0, 0, 0, 0.85);
+}
+
+.flip-on-card[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+/* On a line of the text views, beside the name. The preview it turns over is hidden on a narrow screen, so the
+   button is too: there the card's window has it. */
+.flip-in-row {
+  flex: none;
+  display: inline-flex;
+  align-self: center;
+  padding: 0 2px;
+  border: none;
+  background: none;
+  color: var(--text-muted);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.flip-in-row:hover,
+.flip-in-row[aria-pressed="true"] {
+  color: var(--accent);
+}
+
+@media (max-width: 860px) {
+  .flip-in-row {
+    display: none;
+  }
+}
+
+/* Under a large card: the card's window and the preview panels. */
+.flip-under {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+}
+
+/* Beside the list it lines up with the other buttons there, which start at the left. */
+.dv-side .flip-under {
+  justify-content: flex-start;
+}
+
+.cm-art .flip-under {
+  min-height: 40px;
+  margin-top: 8px;
+}

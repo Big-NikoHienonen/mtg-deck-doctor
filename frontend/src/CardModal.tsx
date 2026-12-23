@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { getPrintings, getRulings, type CardInfo, type Ruling } from "./api";
 import PrintingPicker from "./PrintingPicker";
 import CardImage from "./CardImage";
+import FlipButton from "./FlipButton";
+import { useFace } from "./flipStore";
 import FoilSheen from "./FoilSheen";
 import { foilSupport, priceUsdOf, selectPrinting, type SelectedPrinting } from "./printings";
 import { buttonStyle, eyebrowStyle, inputStyle } from "./styles";
@@ -86,6 +88,7 @@ export default function CardModal({
   onToggleOwned?: () => Promise<void>;
 }) {
   const [showPrintingPicker, setShowPrintingPicker] = useState(false);
+  const face = useFace(name);
   // What is typed in the "Add more" box, which can be empty while a number is being replaced. An empty box adds
   // one, as its placeholder says.
   const [quantityText, setQuantityText] = useState("");
@@ -258,6 +261,7 @@ export default function CardModal({
               cardId={cardId ?? info?.id}
               printing={printing}
               version="normal"
+              face={face}
               alt={name}
               style={{
                 width: "100%",
@@ -268,6 +272,7 @@ export default function CardModal({
               }}
             />
             {foil && <FoilSheen radius={8} />}
+            {info?.hasBack && <FlipButton name={name} className="btn flip-under" style={buttonStyle} label="Flip card" />}
           </div>
           <div className="cm-details">
             <div className="cm-head">

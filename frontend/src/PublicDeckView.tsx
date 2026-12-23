@@ -149,6 +149,7 @@ export default function PublicDeckView() {
             name={previewName}
             cardId={previewName ? cardInfo[previewName]?.id : undefined}
             printing={previewName ? deck.printings[previewName] : undefined}
+            hasBack={previewName ? cardInfo[previewName]?.hasBack : false}
             priceUsd={previewName ? priceFor(previewName) : undefined}
             inDeck={!!previewName && (cardCounts.has(previewName) || previewName === deck.commander)}
             owned={false}

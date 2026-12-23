@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import CardImage from "./CardImage";
 import type { DeckGroup, DeckRow, ViewMode } from "./deckListModel";
+import FlipButton from "./FlipButton";
+import { useFace } from "./flipStore";
 import FoilSheen from "./FoilSheen";
 import ManaCost from "./ManaCost";
 import type { SelectedPrinting } from "./printings";
@@ -57,6 +59,7 @@ function TextList({ groups, view, options, owned, printings, onHover, onOpen, on
     <li key={r.name} className="dv-row" onMouseEnter={() => onHover(r.name)} onClick={() => onOpen(r.name)}>
       <span className="dv-qty">{r.count}</span>
       <span className={`dv-name${r.info ? "" : " dv-unknown"}`}>{r.name}</span>
+      {r.info?.hasBack && <FlipButton name={r.name} className="flip-in-row" />}
       {printings[r.name]?.foil && (
         <span className="dv-foil" title="Used as a foil">
           ✦
@@ -111,10 +114,12 @@ function TextList({ groups, view, options, owned, printings, onHover, onOpen, on
 }
 
 function Art({ row, printings }: { row: DeckRow; printings: Record<string, SelectedPrinting> }) {
+  const face = useFace(row.name);
   return (
     <>
-      <CardImage cardId={row.info?.id} printing={printings[row.name]} version="normal" alt={row.name} title={row.name} loading="lazy" />
+      <CardImage cardId={row.info?.id} printing={printings[row.name]} version="normal" face={face} alt={row.name} title={row.name} loading="lazy" />
       {printings[row.name]?.foil && <FoilSheen />}
+      {row.info?.hasBack && <FlipButton name={row.name} className="flip-on-card" />}
     </>
   );
 }

@@ -1,4 +1,4 @@
-import { scryfallImageUrlById, setDeckPrintings, type Deck, type ImageVersion, type Printing } from "./api";
+import { scryfallImageUrlById, setDeckPrintings, type CardFace, type Deck, type ImageVersion, type Printing } from "./api";
 
 // Which specific printing's art (and price) to show for a card is the deck owner's choice. It is kept
 // with the deck on the backend (Deck.printings), so a visitor sees the same art, and it doesn't affect
@@ -117,7 +117,8 @@ export function cardImageUrl(
   cardId: string | null | undefined,
   printing: SelectedPrinting | undefined,
   version: ImageVersion = "small",
+  face: CardFace = "front",
 ): string | null {
   const id = printing?.id ?? cardId;
-  return id ? scryfallImageUrlById(id, version) : null;
+  return id ? scryfallImageUrlById(id, version, face) : null;
 }

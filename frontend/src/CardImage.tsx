@@ -1,5 +1,5 @@
 import type { ImgHTMLAttributes } from "react";
-import type { ImageVersion } from "./api";
+import type { CardFace, ImageVersion } from "./api";
 import { cardImageUrl, type SelectedPrinting } from "./printings";
 
 // A card's art, or — until its Scryfall id is known — a same-shaped empty
@@ -10,6 +10,7 @@ export default function CardImage({
   cardId,
   printing,
   version = "normal",
+  face = "front",
   alt,
   style,
   ...rest
@@ -17,9 +18,10 @@ export default function CardImage({
   cardId: string | null | undefined;
   printing?: SelectedPrinting;
   version?: ImageVersion;
+  face?: CardFace;
   alt: string;
 } & Omit<ImgHTMLAttributes<HTMLImageElement>, "src" | "alt">) {
-  const src = cardImageUrl(cardId, printing, version);
+  const src = cardImageUrl(cardId, printing, version, face);
   if (!src) {
     return (
       <div

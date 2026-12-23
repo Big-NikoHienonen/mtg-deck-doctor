@@ -1,5 +1,5 @@
-"""Tests for what the card cache records about mana production, and how entries cached before that was
-recorded are completed. Scryfall is stubbed, so no network. Run with
+"""Tests for what the card cache records about mana production and about cards with a back, and how entries
+cached before those were recorded are completed. Scryfall is stubbed, so no network. Run with
 
     uv run python tests/test_card_cache.py
 """
@@ -97,6 +97,71 @@ asked.clear()
 answer.update(failed=[], not_found=[])
 C.get_card_info_batch(["Fresh"], refresh=True)
 check("a refresh asks for a card that is complete", asked == [["Fresh"]])
+
+# --- cards with a back ---------------------------------------------------------------------------------
+
+art = {"image_uris": {"normal": "x"}}
+check("a transforming card has a back", C._info_from_card({"layout": "transform", "card_faces": [art, art]})["hasBack"] is True)
+check("a split or adventure card has one picture, so no back", C._info_from_card({"image_uris": {}, "card_faces": [{"name": "Fire"}, {"name": "Ice"}]})["hasBack"] is False)
+check("an ordinary card has no back", C._info_from_card({"image_uris": {}})["hasBack"] is False)
+check("a card listed with one face has no back", C._info_from_card({"card_faces": [art]})["hasBack"] is False)
+
+
+def old(name: str, type_line: str, **extra) -> dict:
+    return entry(name, producedMana=[], typeLine=type_line, **extra)
+
+
+def cache_old() -> None:
+    C.CACHE_PATH.write_text(
+        json.dumps(
+            {
+                "Two Halves": old("Two Halves", "Creature // Creature"),
+                "Known": old("Known", "Creature // Creature", hasBack=True),
+                "Plain": old("Plain", "Creature - Dragon"),
+            }
+        )
+    )
+
+
+cache_old()
+asked.clear()
+answer.update(failed=[], not_found=[])
+batch = C.get_card_info_batch(["Two Halves", "Known", "Plain"])
+check("a batch asks again only for a two-part card cached before hasBack", asked == [["Two Halves"]], str(asked))
+check("...which comes back with it, and what was known stays", batch["info"]["Two Halves"]["hasBack"] is False and batch["info"]["Known"]["hasBack"] is True, str(batch["info"]))
+check("...and a card that can't have a back is served as it was", "hasBack" not in batch["info"]["Plain"])
+
+cache_old()
+answer.update(failed=["Two Halves"])
+down = C.get_card_info_batch(["Two Halves"])
+check("when Scryfall can't be reached, the entry without hasBack is still served", "Two Halves" in down["info"] and down["failed"] == [] and down["not_found"] == [], str(down))
+
+# One card at a time, as the search page asks.
+cache_old()
+single: list[str] = []
+
+
+def fake_named(name: str) -> dict:
+    single.append(name)
+    return C._info_from_card({"id": "new", "name": name, "type_line": "Creature // Creature", "color_identity": [], "card_faces": [art, art]})
+
+
+C._fetch_from_scryfall = fake_named
+check("a single lookup completes a two-part card cached before hasBack", C.get_card_info("Two Halves")["hasBack"] is True and single == ["Two Halves"], str(single))
+single.clear()
+C.get_card_info("Two Halves")
+C.get_card_info("Known")
+C.get_card_info("Plain")
+check("...and asks for nothing that is complete or can't have a back", single == [], str(single))
+
+
+def unreachable(name: str) -> dict:
+    raise C.httpx.ConnectError("down")
+
+
+cache_old()
+C._fetch_from_scryfall = unreachable
+check("a single lookup serves the old entry when Scryfall can't be reached", C.get_card_info("Two Halves")["id"] == "two halves")
 
 print(f"\n{sum(results)}/{len(results)} passed")
 raise SystemExit(0 if all(results) else 1)

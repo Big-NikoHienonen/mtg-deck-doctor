@@ -1,4 +1,6 @@
 import CardImage from "./CardImage";
+import FlipButton from "./FlipButton";
+import { useFace } from "./flipStore";
 import FoilSheen from "./FoilSheen";
 import type { SelectedPrinting } from "./printings";
 
@@ -8,6 +10,7 @@ export default function DeckSidebar({
   name,
   cardId,
   printing,
+  hasBack,
   priceUsd,
   inDeck,
   owned,
@@ -17,6 +20,7 @@ export default function DeckSidebar({
   name: string | null;
   cardId: string | null | undefined;
   printing: SelectedPrinting | undefined;
+  hasBack?: boolean;
   priceUsd: string | null | undefined;
   inDeck: boolean;
   owned: boolean;
@@ -25,11 +29,12 @@ export default function DeckSidebar({
   onOpen: () => void;
 }) {
   const price = priceUsd ? parseFloat(priceUsd).toFixed(2) : null;
+  const face = useFace(name);
   return (
     <aside className="dv-side" aria-label="Card preview">
       {name ? (
         <div key={name} style={{ position: "relative" }}>
-          <CardImage cardId={cardId} printing={printing} version="normal" alt={name} />
+          <CardImage cardId={cardId} printing={printing} version="normal" face={face} alt={name} />
           {printing?.foil && <FoilSheen />}
         </div>
       ) : (
@@ -37,6 +42,7 @@ export default function DeckSidebar({
       )}
       {name && (
         <>
+          {hasBack && <FlipButton name={name} className="dv-buy flip-under" label="Flip card" />}
           <div className="dv-price-line">
             {price ? <strong>${price}</strong> : <span className="dv-muted">No price</span>}
             {printing && (

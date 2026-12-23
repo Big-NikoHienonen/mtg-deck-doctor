@@ -266,6 +266,18 @@ export default function DeckView() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [commanderIncludes, deck?.cards, tab, importBusy]);
 
+  // A suggested card under the pointer on the Insights tab isn't in the deck, so nothing has looked it up yet. It
+  // is looked up once the pointer rests on it, which is how the preview knows whether it can be turned over.
+  useEffect(() => {
+    if (tab !== "insights" || !hoveredCard || hoveredCard in cardInfo) return;
+    const name = hoveredCard;
+    const timer = setTimeout(() => {
+      getCardInfoBatch([name]).then((result) => name in result.info && setCardInfo((prev) => ({ ...prev, ...result.info })));
+    }, 200);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hoveredCard, tab]);
+
   // Fires the one scheduled retry, then clears itself — bounded to
   // RETRY_DELAYS_MS.length total extra attempts (enforced above, since
   // nextRetryAt only ever gets set while retryAttempt is still under that
@@ -677,6 +689,7 @@ export default function DeckView() {
               name={previewName}
               cardId={previewName ? (hoverIds[previewName] ?? cardInfo[previewName]?.id) : undefined}
               printing={previewName ? selectedPrintings[previewName] : undefined}
+              hasBack={previewName ? cardInfo[previewName]?.hasBack : false}
               priceUsd={previewName ? priceFor(previewName) : undefined}
               inDeck={!!previewName && (cardCounts.has(previewName) || previewName === deck.commander)}
               owned={!!previewName && ownedCards.has(previewName)}
@@ -751,7 +764,8 @@ export default function DeckView() {
               name={hoveredCard}
               cardId={hoveredCard ? (hoverIds[hoveredCard] ?? cardInfo[hoveredCard]?.id) : undefined}
               printing={hoveredCard ? selectedPrintings[hoveredCard] : undefined}
-            priceUsd={hoveredCard ? priceFor(hoveredCard) : undefined}
+              hasBack={hoveredCard ? cardInfo[hoveredCard]?.hasBack : false}
+              priceUsd={hoveredCard ? priceFor(hoveredCard) : undefined}
             />
           </section>
         </div>

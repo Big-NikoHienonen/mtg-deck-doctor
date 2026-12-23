@@ -107,6 +107,14 @@ def _lacks_mana_production(cached: dict | None) -> bool:
     return bool(cached) and _is_current_schema(cached["info"]) and "producedMana" not in cached["info"]
 
 
+def _lacks_back(cached: dict | None) -> bool:
+    """A usable entry that may be a double-faced card and was cached before `hasBack` was recorded. Only a type
+    line with two halves ("Creature // Creature") can be one, so no other card is looked up again for it."""
+    if not cached or not _is_current_schema(cached["info"]):
+        return False
+    return "hasBack" not in cached["info"] and "//" in (cached["info"].get("typeLine") or "")
+
+
 def _load_cache() -> dict:
     if not CACHE_PATH.exists():
         return {}
@@ -162,6 +170,13 @@ def _produced_mana(card: dict) -> list[str]:
     return sorted(produced)
 
 
+def _has_back(card: dict) -> bool:
+    """Whether the card has a second side with its own picture, as a transforming or modal double-faced card does.
+    A split or adventure card also has two faces, but both are on the one side."""
+    faces = card.get("card_faces") or []
+    return len(faces) > 1 and "image_uris" in faces[1]
+
+
 def _info_from_card(card: dict) -> dict:
     oracle_text = card.get("oracle_text")
     if oracle_text is None and "card_faces" in card:
@@ -186,6 +201,8 @@ def _info_from_card(card: dict) -> dict:
         # Not in _CACHED_INFO_FIELDS either. get_card_info_batch fetches it for an entry without it, and keeps
         # the old entry when that fetch fails (see _lacks_mana_production).
         "producedMana": _produced_mana(card),
+        # Filled in the same way, but only a card whose type line has two halves can have a back (see _lacks_back).
+        "hasBack": _has_back(card),
     }
 
 
@@ -214,7 +231,7 @@ def get_card_info(name: str, refresh: bool = False) -> dict | None:
     cached = cache.get(name)
     if not refresh:
         valid = _valid_cached_info(cached)
-        if valid is not None:
+        if valid is not None and not _lacks_back(cached):
             return valid
     try:
         info = _fetch_from_scryfall(name)
@@ -324,7 +341,10 @@ def get_card_info_batch(names: list[str], refresh: bool = False) -> dict:
         dict.fromkeys(
             name
             for name in names
-            if refresh or _valid_cached_info(cache.get(name)) is None or _lacks_mana_production(cache.get(name))
+            if refresh
+            or _valid_cached_info(cache.get(name)) is None
+            or _lacks_mana_production(cache.get(name))
+            or _lacks_back(cache.get(name))
         )
     )
     not_found: set[str] = set()
@@ -360,7 +380,7 @@ def get_card_info_batch(names: list[str], refresh: bool = False) -> dict:
         if valid is not None:
             info_result[name] = valid
     # A card that is cached can't be a typo, even if Scryfall has dropped it since (an entry only retried for
-    # `producedMana` would otherwise read as a wrong name).
+    # a field it lacks would otherwise read as a wrong name).
     not_found -= info_result.keys()
     failed = [name for name in names if name not in info_result and name not in not_found]
     return {"info": info_result, "not_found": sorted(not_found), "failed": failed}

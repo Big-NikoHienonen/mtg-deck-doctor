@@ -1,7 +1,9 @@
 import CardImage from "./CardImage";
+import FlipButton from "./FlipButton";
+import { useFace } from "./flipStore";
 import FoilSheen from "./FoilSheen";
 import type { SelectedPrinting } from "./printings";
-import { eyebrowStyle } from "./styles";
+import { buttonStyle, eyebrowStyle } from "./styles";
 
 // Moxfield-style hover preview: a single sticky panel that always shows
 // whichever card was most recently hovered, instead of each card zooming
@@ -13,14 +15,17 @@ export default function CardPreview({
   name,
   cardId,
   printing,
+  hasBack,
   priceUsd,
 }: {
   name: string | null;
   cardId: string | null | undefined;
   printing: SelectedPrinting | undefined;
+  hasBack?: boolean;
   // One copy's price, as Scryfall gives it. Nothing is shown without one.
   priceUsd?: string | null;
 }) {
+  const face = useFace(name);
   return (
     <div className="card-preview" style={{ position: "sticky", top: "calc(var(--app-bar-height) + 16px)", width: 240, flexShrink: 0, alignSelf: "flex-start" }}>
       <div style={eyebrowStyle}>PREVIEW</div>
@@ -32,6 +37,7 @@ export default function CardPreview({
               cardId={cardId}
               printing={printing}
               version="normal"
+              face={face}
               alt={name}
               style={{
                 width: "100%",
@@ -43,6 +49,7 @@ export default function CardPreview({
             />
             {printing?.foil && <FoilSheen radius={10} />}
           </div>
+          {hasBack && <FlipButton name={name} className="btn flip-under" style={{ ...buttonStyle, marginTop: 10 }} label="Flip card" />}
           {priceUsd && (
             <div style={{ marginTop: 10, textAlign: "center", fontSize: 18, fontWeight: 600 }}>
               ${parseFloat(priceUsd).toFixed(2)}

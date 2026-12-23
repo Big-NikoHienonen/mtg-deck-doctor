@@ -676,12 +676,13 @@ export function scryfallManaSymbolUrl(letter: string): string {
 // official image_uris front-face URL minus its trailing ?timestamp
 // cache-buster (verified by curl for normal, transform and split cards),
 // and the host sends cache-control max-age of a year, so the browser's own
-// cache keeps every image after the first load. Front face only, same as
-// the redirect it replaces.
+// cache keeps every image after the first load. Only a double-faced card has
+// a "back" (CardInfo.hasBack); asking for any other card's is a 404.
 export type ImageVersion = "small" | "normal" | "art_crop";
+export type CardFace = "front" | "back";
 
-export function scryfallImageUrlById(id: string, version: ImageVersion = "small"): string {
-  return `https://cards.scryfall.io/${version}/front/${id[0]}/${id[1]}/${id}.jpg`;
+export function scryfallImageUrlById(id: string, version: ImageVersion = "small", face: CardFace = "front"): string {
+  return `https://cards.scryfall.io/${version}/${face}/${id[0]}/${id[1]}/${id}.jpg`;
 }
 
 export type Printing = {
@@ -735,6 +736,9 @@ export type CardInfo = {
   // What the card can tap for, as WUBRGC letters; [] for a card that makes no mana. Absent on cards cached before it
   // was recorded, which the backend fills in the next time the deck's cards are looked up.
   producedMana?: string[];
+  // Whether there is a picture of a back side to turn the card over to. Missing on a card cached before this was
+  // recorded, which the backend fills in if the card can have one.
+  hasBack?: boolean;
 };
 
 // Used to bucket the ledger by card type (Creatures/Instants/Lands/...), to
