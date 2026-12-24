@@ -1,6 +1,6 @@
 import CardImage from "./CardImage";
 import FlipButton from "./FlipButton";
-import { useFace } from "./flipStore";
+import FlipCard from "./FlipCard";
 import FoilSheen from "./FoilSheen";
 import type { SelectedPrinting } from "./printings";
 import { buttonStyle, eyebrowStyle } from "./styles";
@@ -25,29 +25,34 @@ export default function CardPreview({
   // One copy's price, as Scryfall gives it. Nothing is shown without one.
   priceUsd?: string | null;
 }) {
-  const face = useFace(name);
   return (
     <div className="card-preview" style={{ position: "sticky", top: "calc(var(--app-bar-height) + 16px)", width: 240, flexShrink: 0, alignSelf: "flex-start" }}>
       <div style={eyebrowStyle}>PREVIEW</div>
       {name ? (
         <>
           <div style={{ position: "relative" }}>
-            <CardImage
-              key={name}
-              cardId={cardId}
-              printing={printing}
-              version="normal"
-              face={face}
-              alt={name}
-              style={{
-                width: "100%",
-                display: "block",
-                borderRadius: 10,
-                border: "1px solid var(--border)",
-                boxShadow: "0 10px 26px rgba(0, 0, 0, 0.3)",
-              }}
-            />
-            {printing?.foil && <FoilSheen radius={10} />}
+            <FlipCard name={name} hasBack={hasBack}>
+              {(face) => (
+                <>
+                  <CardImage
+                    key={name}
+                    cardId={cardId}
+                    printing={printing}
+                    version="normal"
+                    face={face}
+                    alt={name}
+                    style={{
+                      width: "100%",
+                      display: "block",
+                      borderRadius: 10,
+                      border: "1px solid var(--border)",
+                      boxShadow: "0 10px 26px rgba(0, 0, 0, 0.3)",
+                    }}
+                  />
+                  {printing?.foil && <FoilSheen radius={10} />}
+                </>
+              )}
+            </FlipCard>
           </div>
           {hasBack && <FlipButton name={name} className="btn flip-under" style={{ ...buttonStyle, marginTop: 10 }} label="Flip card" />}
           {priceUsd && (

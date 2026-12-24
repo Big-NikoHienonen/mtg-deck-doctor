@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import CardImage from "./CardImage";
 import type { DeckGroup, DeckRow, ViewMode } from "./deckListModel";
 import FlipButton from "./FlipButton";
-import { useFace } from "./flipStore";
+import FlipCard from "./FlipCard";
 import FoilSheen from "./FoilSheen";
 import ManaCost from "./ManaCost";
 import type { SelectedPrinting } from "./printings";
@@ -114,11 +114,16 @@ function TextList({ groups, view, options, owned, printings, onHover, onOpen, on
 }
 
 function Art({ row, printings }: { row: DeckRow; printings: Record<string, SelectedPrinting> }) {
-  const face = useFace(row.name);
   return (
     <>
-      <CardImage cardId={row.info?.id} printing={printings[row.name]} version="normal" face={face} alt={row.name} title={row.name} loading="lazy" />
-      {printings[row.name]?.foil && <FoilSheen />}
+      <FlipCard name={row.name} hasBack={row.info?.hasBack}>
+        {(face) => (
+          <>
+            <CardImage cardId={row.info?.id} printing={printings[row.name]} version="normal" face={face} alt={row.name} title={row.name} loading="lazy" />
+            {printings[row.name]?.foil && <FoilSheen />}
+          </>
+        )}
+      </FlipCard>
       {row.info?.hasBack && <FlipButton name={row.name} className="flip-on-card" />}
     </>
   );

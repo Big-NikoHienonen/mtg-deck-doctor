@@ -1,4 +1,42 @@
-/* The button that turns a double-faced card over (FlipButton.tsx). */
+/* Turning a double-faced card over: the card itself (FlipCard.tsx) and the button that does it (FlipButton.tsx). */
+
+/* The two sides lie one on the other, the back facing away, and the pair turns. */
+.flip-card {
+  perspective: 1200px;
+}
+
+.flip-card-turn {
+  position: relative;
+  transform-style: preserve-3d;
+  transition: transform 0.5s ease-in-out;
+}
+
+.flip-card-turn[data-face="back"] {
+  transform: rotateY(180deg);
+}
+
+.flip-card-front,
+.flip-card-back {
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+}
+
+.flip-card-front {
+  position: relative;
+  transform: rotateY(0deg);
+}
+
+.flip-card-back {
+  position: absolute;
+  inset: 0;
+  transform: rotateY(180deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .flip-card-turn {
+    transition: none;
+  }
+}
 
 .flip-icon {
   flex: none;
@@ -29,6 +67,12 @@
   color: #fff;
   font-size: 16px;
   cursor: pointer;
+}
+
+/* A stacked card shows only its top 26px until it is opened, with the name and cost there. The button sits below
+   that strip, so it appears with the rest of the card. */
+.dv-stack-card .flip-on-card {
+  top: 32px;
 }
 
 .flip-on-card:hover {

@@ -1,6 +1,6 @@
 import CardImage from "./CardImage";
 import FlipButton from "./FlipButton";
-import { useFace } from "./flipStore";
+import FlipCard from "./FlipCard";
 import FoilSheen from "./FoilSheen";
 import type { SelectedPrinting } from "./printings";
 
@@ -29,13 +29,18 @@ export default function DeckSidebar({
   onOpen: () => void;
 }) {
   const price = priceUsd ? parseFloat(priceUsd).toFixed(2) : null;
-  const face = useFace(name);
   return (
     <aside className="dv-side" aria-label="Card preview">
       {name ? (
         <div key={name} style={{ position: "relative" }}>
-          <CardImage cardId={cardId} printing={printing} version="normal" face={face} alt={name} />
-          {printing?.foil && <FoilSheen />}
+          <FlipCard name={name} hasBack={hasBack}>
+            {(face) => (
+              <>
+                <CardImage cardId={cardId} printing={printing} version="normal" face={face} alt={name} />
+                {printing?.foil && <FoilSheen />}
+              </>
+            )}
+          </FlipCard>
         </div>
       ) : (
         <div className="dv-blank">Point at a card to see it here</div>
