@@ -603,7 +603,8 @@ button.ar-library:focus-visible {
 }
 
 /* Under the library's count. */
-.ar-shuffle {
+/* A link under a zone: cast the commander, shuffle the library. */
+.ar-zone-action {
   align-self: center;
   min-height: 28px;
   padding: 0 8px;
@@ -612,7 +613,7 @@ button.ar-library:focus-visible {
   color: var(--accent);
 }
 
-.ar-shuffle:hover {
+.ar-zone-action:hover {
   text-decoration: underline;
 }
 

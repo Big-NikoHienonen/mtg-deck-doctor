@@ -3,7 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { getCardInfoBatch, getDeck, UNREACHABLE, type CardFace, type CardInfo, type Deck, type ImageVersion } from "./api";
 import FlipButton from "./FlipButton";
 import FlipCard from "./FlipCard";
-import { LAND_DROPS, PLACES, arrangeTop, battlefieldOf, canDraw, cardKind, colorsOnBattlefield, draw, moveCard, nextTurn, overLandDrop, play, putOnLibrary, shuffleLibrary, startGame, takeFromLibrary, takeToTop, turnedAfter, type Fetched, type Game, type Place, type Zone } from "./game";
+import { LAND_DROPS, PLACES, arrangeTop, battlefieldOf, canDraw, cardKind, castCommander, colorsOnBattlefield, commanderTax, draw, moveCard, nextTurn, overLandDrop, play, putOnLibrary, shuffleLibrary, startGame, takeFromLibrary, takeToTop, turnedAfter, type Fetched, type Game, type Place, type Zone } from "./game";
 import { clampCount, isUntouched, lookNote, moveRow, resizeLook, setPlace, startLook, summarize, type LookRow } from "./look";
 import ManaCost from "./ManaCost";
 import ManaPips from "./ManaPips";
@@ -61,11 +61,12 @@ const SETTLE_MS = 350;
 
 // The table: a deck's opening hand, and then a game played alone. The deck's 99 cards are shuffled and seven are
 // drawn; you keep the hand or mulligan, as often as you like (opening.ts). Once you keep, the game starts at turn 1,
-// and you draw, play cards and move them to the graveyard by hand (game.ts). The commander waits in the command zone.
+// and you draw, play cards and move them to the graveyard by hand (game.ts). The commander waits in the command zone:
+// you cast it from there and can send it back, and the zone shows the commander tax.
 // You can search the library for a card and take it to your hand or the battlefield (search.ts lists and filters it),
 // look at the top cards of the library and decide where each goes (look.ts), and put a card back on the library.
 // A double-faced card can be turned over wherever it is. On the battlefield that is a move; a modal one turned over in
-// the hand is played as its back.
+// the hand or the command zone is played as its back.
 export default function ArenaTable() {
   const { deckId } = useParams<{ deckId: string }>();
   // undefined while it loads, null if there is no such deck among yours.
@@ -148,7 +149,8 @@ export default function ArenaTable() {
   }, [deckId]);
 
   const isModal = (name: string) => !!info?.[name]?.modal;
-  // What a card is on the battlefield is the side it shows. In the hand only a modal card can be played as its back.
+  // What a card is on the battlefield is the side it shows. In the hand and the command zone only a modal card can be
+  // played as its back.
   const fieldKind = (name: string, showing = turned) => cardKind(info?.[name]?.typeLine, showing.includes(name));
   const handKind = (name: string) => cardKind(info?.[name]?.typeLine, turned.includes(name) && isModal(name));
   // The name of one side of a card.
@@ -170,7 +172,8 @@ export default function ArenaTable() {
   // The cards of a zone in the order they are shown, which is the order the arrows of the large view walk.
   function entriesOf(zone: ZoomState["zone"]): Entry[] {
     if (zone === "opening") return (opening?.hand ?? []).map((name, index) => ({ name, index }));
-    if (zone === "command") return deck && deck.commander ? [{ name: deck.commander, index: 0 }] : [];
+    // Before the game the commander is in the command zone; in it, it may have left.
+    if (zone === "command") return (game ? game.command : deck?.commander ? [deck.commander] : []).map((name, index) => ({ name, index }));
     if (zone === "library") return searchList.map((e) => ({ name: e.name, index: e.index }));
     // The cards looked at, in the order of the rows; an entry's index is its row.
     if (zone === "look") return (look ?? []).map((row, index) => ({ name: game?.library[row.index] ?? "", index }));
@@ -337,7 +340,7 @@ export default function ArenaTable() {
 
   // The kept hand becomes a game, which begins at turn 1.
   function begin(kept: Opening) {
-    const started = startGame(kept, onThePlay);
+    const started = startGame(kept, onThePlay, deck?.commander);
     const drew = started.hand.length > kept.hand.length;
     setOpening(kept);
     setGame(started);
@@ -593,6 +596,21 @@ export default function ArenaTable() {
     if (game) commit(moveCard(game, from, index, to), message);
   }
 
+  // Casts the commander as the side it is showing.
+  function castNow() {
+    if (!game || game.command.length === 0) return;
+    const name = game.command[0];
+    const tax = commanderTax(game);
+    const shown = sideName(name, turned.includes(name) && isModal(name));
+    commit(castCommander(game, handKind(name)), `Cast ${shown} from the command zone${tax ? `, with ${tax} commander tax` : ""}.`);
+  }
+
+  // The commander can go back to the command zone from wherever it is in sight.
+  function toCommandZone(from: Zone, index: number, name: string, primary = false): ZoomAction[] {
+    if (name !== deck?.commander) return [];
+    return [{ label: "To command zone", primary, run: () => moveTo(from, index, "command", `${name} returned to the command zone.`) }];
+  }
+
   // Puts a card of a zone back on the library, as Brainstorm puts back two cards of the hand.
   function putBack(from: Zone, index: number, name: string): ZoomAction[] {
     return [
@@ -603,7 +621,8 @@ export default function ArenaTable() {
 
   // What can be done with the card looked at closely.
   function actionsFor(zone: ZoomState["zone"], entry: Entry): ZoomAction[] | undefined {
-    if (!game || zone === "opening" || zone === "command") return undefined;
+    if (!game || zone === "opening") return undefined;
+    if (zone === "command") return [{ label: "Cast commander", primary: true, run: castNow }];
     const { name, index } = entry;
     if (zone === "look") {
       const labels: Record<Place, string> = { top: "On top", bottom: "To bottom", hand: "To hand", battlefield: "To battlefield", graveyard: "To graveyard" };
@@ -631,16 +650,18 @@ export default function ArenaTable() {
       const actions: ZoomAction[] = [{ label: kind === "land" ? "Play land" : kind === "spell" ? "Cast" : "Play", primary: true, run: () => playCard(index) }];
       if (kind !== "permanent") actions.push({ label: kind === "land" ? "Onto battlefield, no land drop" : "Onto battlefield", run: () => moveTo("hand", index, "battlefield", `${name} is on the battlefield.`) });
       actions.push({ label: "Discard", run: () => moveTo("hand", index, "graveyard", `Discarded ${name}.`) });
-      return [...actions, ...putBack("hand", index, name)];
+      return [...actions, ...toCommandZone("hand", index, name), ...putBack("hand", index, name)];
     }
     if (zone === "battlefield") {
       return [
+        ...toCommandZone("battlefield", index, name, true),
         { label: "Back to hand", run: () => moveTo("battlefield", index, "hand", `${name} went back to your hand.`) },
         { label: "To graveyard", run: () => moveTo("battlefield", index, "graveyard", `${name} went to the graveyard.`) },
         ...putBack("battlefield", index, name),
       ];
     }
     return [
+      ...toCommandZone("graveyard", index, name, true),
       { label: "Back to hand", run: () => moveTo("graveyard", index, "hand", `${name} returned to your hand.`) },
       { label: "Onto battlefield", run: () => moveTo("graveyard", index, "battlefield", `${name} returned to the battlefield.`) },
       ...putBack("graveyard", index, name),
@@ -749,7 +770,9 @@ export default function ArenaTable() {
           <div className="ar-zones">
             <div className="ar-zone">
               <span className="ar-zone-label">Command zone</span>
-              {deck.commander ? (
+              {deck.commander && game?.command.length === 0 ? (
+                <div className="ar-slot ar-empty">Empty</div>
+              ) : deck.commander ? (
                 <div className="ar-turnable" {...split(cardEvents(deck.commander, "side", (el) => openZoom("command", 0, el))).box}>
                   <button
                     type="button"
@@ -764,6 +787,12 @@ export default function ArenaTable() {
                 </div>
               ) : (
                 <div className="ar-slot ar-empty">No commander</div>
+              )}
+              {game && deck.commander && <span className="ar-zone-note">Tax +{commanderTax(game)}</span>}
+              {game && game.command.length > 0 && (
+                <button type="button" className="ar-linkbtn ar-zone-action" aria-label={`Cast ${sideName(game.command[0], turned.includes(game.command[0]) && isModal(game.command[0]))}`} onClick={castNow}>
+                  Cast
+                </button>
               )}
             </div>
             <div className="ar-zone">
@@ -786,7 +815,7 @@ export default function ArenaTable() {
               )}
               <span className="ar-zone-note">{cards(library)}</span>
               {game && library > 1 && (
-                <button type="button" className="ar-linkbtn ar-shuffle" aria-label="Shuffle your library" onClick={shuffleNow}>
+                <button type="button" className="ar-linkbtn ar-zone-action" aria-label="Shuffle your library" onClick={shuffleNow}>
                   Shuffle
                 </button>
               )}

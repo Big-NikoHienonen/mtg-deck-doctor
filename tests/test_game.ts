@@ -6,7 +6,7 @@
  *     node tests/test_game.ts
  */
 
-import { LAND_DROPS, PLACES, arrangeTop, battlefieldOf, canDraw, cardKind, colorsOnBattlefield, draw, moveCard, nextTurn, overLandDrop, play, putOnLibrary, shuffleLibrary, startGame, takeFromLibrary, takeToTop, turnedAfter } from "../frontend/src/game.ts";
+import { LAND_DROPS, PLACES, arrangeTop, battlefieldOf, canDraw, cardKind, castCommander, colorsOnBattlefield, commanderTax, draw, moveCard, nextTurn, overLandDrop, play, putOnLibrary, shuffleLibrary, startGame, takeFromLibrary, takeToTop, turnedAfter } from "../frontend/src/game.ts";
 import type { Game, Kind, Look, Place, Zone } from "../frontend/src/game.ts";
 import { deal, keep, mulligan, shuffled } from "../frontend/src/opening.ts";
 
@@ -26,7 +26,7 @@ function seeded(seed: number) {
   };
 }
 const sorted = (xs: readonly string[]) => [...xs].sort().join("|");
-const everything = (g: Game) => [...g.hand, ...g.library, ...g.battlefield, ...g.graveyard];
+const everything = (g: Game) => [...g.hand, ...g.library, ...g.battlefield, ...g.graveyard, ...g.command];
 
 // A 99-card deck: lands, a few kinds of spell, repeats like a real one.
 const deck = [...Array(36).fill("Forest"), ...Array(8).fill("Island"), ...Array.from({ length: 55 }, (_, i) => `Card ${i + 1}`)];
@@ -122,7 +122,7 @@ check("a card with one face is the same either way", cardKind("Basic Land — Fo
 
 // ---- moving cards
 {
-  const g: Game = { hand: ["Forest", "Island", "Forest", "Card 1", "Card 5"], library: ["Card 9"], battlefield: ["Card 2"], graveyard: ["Card 3"], turn: 4, onThePlay: false, landDrops: 0 };
+  const g: Game = { hand: ["Forest", "Island", "Forest", "Card 1", "Card 5"], library: ["Card 9"], battlefield: ["Card 2"], graveyard: ["Card 3"], turn: 4, onThePlay: false, landDrops: 0, command: [], casts: 0 };
   const m = moveCard(g, "hand", 1, "battlefield");
   check("a card moved leaves its zone", JSON.stringify(m.hand) === JSON.stringify(["Forest", "Forest", "Card 1", "Card 5"]));
   check("a card moved arrives at the end of the other", JSON.stringify(m.battlefield) === JSON.stringify(["Card 2", "Island"]));
@@ -145,7 +145,7 @@ check("a card with one face is the same either way", cardKind("Basic Land — Fo
 
 // ---- playing a card
 {
-  const g: Game = { hand: ["Forest", "Card 1", "Card 5", "Island"], library: ["Card 9"], battlefield: [], graveyard: [], turn: 2, onThePlay: true, landDrops: 0 };
+  const g: Game = { hand: ["Forest", "Card 1", "Card 5", "Island"], library: ["Card 9"], battlefield: [], graveyard: [], turn: 2, onThePlay: true, landDrops: 0, command: [], casts: 0 };
   const land = play(g, 0, "land");
   check("a land goes to the battlefield and counts as the land drop", land.battlefield[0] === "Forest" && land.landDrops === 1 && land.hand.length === 3);
   const perm = play(g, 1, "permanent");
@@ -166,7 +166,7 @@ check("a card with one face is the same either way", cardKind("Basic Land — Fo
 
 // ---- searching the library
 {
-  const g: Game = { hand: ["H1", "H2"], library: ["L0", "L1", "L2", "Forest", "L4"], battlefield: ["B1"], graveyard: ["G1"], turn: 3, onThePlay: false, landDrops: 1 };
+  const g: Game = { hand: ["H1", "H2"], library: ["L0", "L1", "L2", "Forest", "L4"], battlefield: ["B1"], graveyard: ["G1"], turn: 3, onThePlay: false, landDrops: 1, command: [], casts: 0 };
   const toHand = takeFromLibrary(g, 1, "hand");
   check("a card taken to the hand leaves the library", toHand.library.join() === "L0,L2,Forest,L4");
   check("a card taken to the hand arrives last", toHand.hand.join() === "H1,H2,L1");
@@ -206,7 +206,7 @@ check("a card with one face is the same either way", cardKind("Basic Land — Fo
 
 // ---- searching for a card to put on top
 {
-  const g: Game = { hand: ["H1"], library: ["L0", "L1", "L2", "Forest", "L4", "L5", "L6"], battlefield: ["B1"], graveyard: ["G1"], turn: 3, onThePlay: false, landDrops: 1 };
+  const g: Game = { hand: ["H1"], library: ["L0", "L1", "L2", "Forest", "L4", "L5", "L6"], battlefield: ["B1"], graveyard: ["G1"], turn: 3, onThePlay: false, landDrops: 1, command: [], casts: 0 };
   const topped = takeToTop(g, 3, seeded(4));
   check("the card taken is on top", topped.library[0] === "Forest");
   check("no card is lost or made", topped.library.length === g.library.length && sorted(topped.library) === sorted(g.library));
@@ -225,7 +225,7 @@ check("a card with one face is the same either way", cardKind("Basic Land — Fo
 
 // ---- looking at the top of the library
 {
-  const g: Game = { hand: ["H1", "H2"], library: ["L0", "L1", "L2", "Forest", "L4"], battlefield: ["B1"], graveyard: ["G1"], turn: 3, onThePlay: false, landDrops: 1 };
+  const g: Game = { hand: ["H1", "H2"], library: ["L0", "L1", "L2", "Forest", "L4"], battlefield: ["B1"], graveyard: ["G1"], turn: 3, onThePlay: false, landDrops: 1, command: [], casts: 0 };
   const plan = (...steps: [number, Place][]): Look[] => steps.map(([index, to]) => ({ index, to }));
   const lib = (game: Game) => game.library.join();
 
@@ -271,7 +271,7 @@ check("a card with one face is the same either way", cardKind("Basic Land — Fo
   const rand = seeded(31);
   let ok = true, why = "";
   for (let run = 0; run < 400 && ok; run++) {
-    const big: Game = { hand: ["h"], library: Array.from({ length: 12 }, (_, i) => `c${i}`), battlefield: ["b"], graveyard: ["g"], turn: 2, onThePlay: true, landDrops: 0 };
+    const big: Game = { hand: ["h"], library: Array.from({ length: 12 }, (_, i) => `c${i}`), battlefield: ["b"], graveyard: ["g"], turn: 2, onThePlay: true, landDrops: 0, command: [], casts: 0 };
     const n = 1 + Math.floor(rand() * 12);
     const order = shuffled(Array.from({ length: n }, (_, i) => i), rand);
     const steps = order.map((index) => ({ index, to: PLACES[Math.floor(rand() * PLACES.length)] }));
@@ -287,7 +287,7 @@ check("a card with one face is the same either way", cardKind("Basic Land — Fo
 
 // ---- putting a card back on the library
 {
-  const g: Game = { hand: ["X", "Y", "X"], library: ["L0", "L1"], battlefield: ["B1", "B2"], graveyard: ["G1"], turn: 3, onThePlay: false, landDrops: 1 };
+  const g: Game = { hand: ["X", "Y", "X"], library: ["L0", "L1"], battlefield: ["B1", "B2"], graveyard: ["G1"], turn: 3, onThePlay: false, landDrops: 1, command: [], casts: 0 };
   const top = putOnLibrary(g, "hand", 1, "top");
   check("a card put on top becomes the top of the library", top.library.join() === "Y,L0,L1" && top.hand.join() === "X,X");
   const bottom = putOnLibrary(g, "hand", 0, "bottom");
@@ -313,7 +313,7 @@ check("a card with one face is the same either way", cardKind("Basic Land — Fo
 
 // ---- reading the table
 {
-  const g: Game = { hand: [], library: [], battlefield: ["Forest", "Card 1", "Island", "Card 5", "Forest"], graveyard: [], turn: 1, onThePlay: true, landDrops: 0 };
+  const g: Game = { hand: [], library: [], battlefield: ["Forest", "Card 1", "Island", "Card 5", "Forest"], graveyard: [], turn: 1, onThePlay: true, landDrops: 0, command: [], casts: 0 };
   check("the lands on the battlefield, by place", battlefieldOf(g, "land", kindOf).join() === "0,2,4");
   check("the permanents on the battlefield, by place", battlefieldOf(g, "permanent", kindOf).join() === "1");
   check("a kind with none is an empty list", battlefieldOf(g, "spell", () => "land").length === 0 && battlefieldOf({ ...g, battlefield: [] }, "land", kindOf).length === 0);
@@ -335,8 +335,8 @@ check("a card with one face is the same either way", cardKind("Basic Land — Fo
     for (let i = 0; i < mulls; i++) opening = mulligan(opening, rand);
     const need = Math.max(0, opening.mulligans - 1);
     opening = keep(opening, Array.from({ length: need }, (_, i) => i));
-    let g = startGame(opening, rand() < 0.5);
-    let turns = 1, lands = 0;
+    let g = startGame(opening, rand() < 0.5, "Boss");
+    let turns = 1, lands = 0, casts = 0;
     for (let step = 0; step < 60 && ok; step++) {
       const r = rand();
       const before = g;
@@ -362,6 +362,12 @@ check("a card with one face is the same either way", cardKind("Basic Land — Fo
         const from = (["hand", "battlefield", "graveyard"] as const)[Math.floor(rand() * 3)];
         if (g[from].length === 0) continue;
         g = putOnLibrary(g, from, Math.floor(rand() * g[from].length), rand() < 0.5 ? "top" : "bottom");
+      } else if (r < 0.87 && g.command.length > 0) {
+        g = castCommander(g, "permanent"); casts++;
+      } else if (r < 0.92) {
+        const from = (["hand", "battlefield", "graveyard"] as const).find((zone) => g[zone].includes("Boss"));
+        if (!from) continue;
+        g = moveCard(g, from, g[from].indexOf("Boss"), "command");
       } else {
         const zones: Zone[] = ["hand", "battlefield", "graveyard"];
         const from = zones[Math.floor(rand() * 3)];
@@ -370,7 +376,8 @@ check("a card with one face is the same either way", cardKind("Basic Land — Fo
         if (to === from) to = zones[(zones.indexOf(from) + 1) % 3];
         g = moveCard(g, from, Math.floor(rand() * g[from].length), to);
       }
-      if (sorted(everything(g)) !== sorted(deck)) { ok = false; why = "cards changed"; }
+      if (sorted(everything(g)) !== sorted([...deck, "Boss"])) { ok = false; why = "cards changed"; }
+      else if (g.casts !== casts) { ok = false; why = `casts ${g.casts} vs ${casts}`; }
       else if (g.turn !== turns) { ok = false; why = `turn ${g.turn} vs ${turns}`; }
       else if (g.landDrops !== lands) { ok = false; why = `land drops ${g.landDrops} vs ${lands}`; }
       else if (before === g) { ok = false; why = "the game wasn't replaced"; }
@@ -379,13 +386,45 @@ check("a card with one face is the same either way", cardKind("Basic Land — Fo
   check("300 random games never lose or make a card, and the turn and land drop stay right", ok, why);
 }
 
+// ---- the commander
+{
+  const start = startGame(kept, true, "Boss");
+  check("the commander starts in the command zone, never cast", start.command.join() === "Boss" && start.casts === 0 && commanderTax(start) === 0);
+  check("a deck with no commander has an empty command zone", startGame(kept, true).command.length === 0 && startGame(kept, true, null).command.length === 0);
+  check("starting on the draw leaves the commander where it is", startGame(kept, false, "Boss").command.join() === "Boss");
+  const out = castCommander(start, "permanent");
+  check("casting puts the commander onto the battlefield", out.battlefield.join() === "Boss" && out.command.length === 0);
+  check("...and counts the cast, so the next one costs 2 more", out.casts === 1 && commanderTax(out) === 2);
+  check("...without using the land drop or touching the hand", out.landDrops === 0 && out.hand.join() === start.hand.join());
+  check("a commander cast as a spell goes to the graveyard", castCommander(start, "spell").graveyard.join() === "Boss" && castCommander(start, "spell").casts === 1);
+  check("the commander can't be cast when it isn't in the command zone", throws(() => castCommander(out, "permanent")));
+  const back = moveCard(out, "battlefield", 0, "command");
+  check("sending it back doesn't change the tax", back.command.join() === "Boss" && back.battlefield.length === 0 && commanderTax(back) === 2);
+  check("each cast from the command zone adds 2", commanderTax(castCommander(back, "permanent")) === 4);
+  check("it can come back from the hand and the graveyard", (["hand", "graveyard"] as const).every((zone) => moveCard(moveCard(out, "battlefield", 0, zone), zone, moveCard(out, "battlefield", 0, zone)[zone].indexOf("Boss"), "command").command.join() === "Boss"));
+  const inHand = moveCard(out, "battlefield", 0, "hand");
+  const replayed = play(inHand, inHand.hand.indexOf("Boss"), "permanent");
+  check("cast from the hand, it doesn't count", replayed.battlefield.join() === "Boss" && replayed.casts === 1);
+  check("the command zone can't be put on the library", throws(() => putOnLibrary(start, "command", 0, "top")));
+  check("turns, draws and shuffles leave the commander and the count", [nextTurn(back), draw(back), shuffleLibrary(back, seeded(2))].every((g) => g.command.join() === "Boss" && g.casts === 1));
+}
+
 // ---- double-faced cards: which of them still show their back after a move
 {
-  const table: Game = { hand: ["Modal", "Changer", "Forest"], library: ["Deep", "Forest"], battlefield: ["Field"], graveyard: ["Ghost"], turn: 3, onThePlay: false, landDrops: 0 };
+  const table: Game = { hand: ["Modal", "Changer", "Forest"], library: ["Deep", "Forest"], battlefield: ["Field"], graveyard: ["Ghost"], turn: 3, onThePlay: false, landDrops: 0, command: [], casts: 0 };
   const modal = (name: string) => name === "Modal" || name === "Ghost" || name === "Deep";
   const after = (turned: string[], next: Game) => turnedAfter(turned, table, next, modal).join();
   const all = ["Modal", "Changer", "Deep", "Field", "Ghost", "Commander"];
-  check("a move that leaves a card where it is leaves its side, and the commander's", after(all, table) === all.join(), after(all, table));
+  check("a move that leaves a card where it is leaves its side", after(all, table) === all.join(), after(all, table));
+  const waiting: Game = { ...table, command: ["Modal"], hand: [] };
+  const cast = (turned: string[], kind: Kind) => turnedAfter(turned, waiting, castCommander(waiting, kind), modal).join();
+  check("a modal commander cast on its back stays on it", cast(["Modal"], "permanent") === "Modal");
+  check("...but cast as a spell it goes to the graveyard front side up", cast(["Modal"], "spell") === "");
+  const other: Game = { ...waiting, command: ["Changer"] };
+  check("a transforming commander shown its back arrives front side up", turnedAfter(["Changer"], other, castCommander(other, "permanent"), modal).length === 0);
+  check("a commander in the command zone keeps its side through a turn", turnedAfter(["Changer"], other, nextTurn(other), modal).join() === "Changer");
+  const onField: Game = { ...table, battlefield: ["Field"], command: [] };
+  check("a commander sent back to the command zone is front side up", turnedAfter(["Field"], onField, moveCard(onField, "battlefield", 0, "command"), modal).length === 0);
   check("a modal card played from the hand stays on the side played", after(["Modal"], play(table, 0, "land")) === "Modal");
   check("...also when put onto the battlefield without being played", after(["Modal"], moveCard(table, "hand", 0, "battlefield")) === "Modal");
   check("...but a modal spell goes to the graveyard front side up", after(["Modal"], play(table, 0, "spell")) === "");

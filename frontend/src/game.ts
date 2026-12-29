@@ -1,12 +1,12 @@
 // A solo game of Commander after the opening hand, apart from the page: turns, drawing, and moving cards between
-// the hand, the battlefield and the graveyard. Arena (ArenaTable.tsx) shows it. The rules of the opening hand are
-// in opening.ts.
+// the hand, the battlefield, the graveyard and the command zone. Arena (ArenaTable.tsx) shows it. The rules of the
+// opening hand are in opening.ts.
 //
 // This is a goldfish: nobody else is at the table, and nothing here reads a card's text. You move the cards by
 // hand, so an effect that isn't a move you can make (a counter, a trigger) isn't played. A search of the library
 // is one of the moves: `takeFromLibrary` takes a card to the hand or the battlefield, and `shuffleLibrary` is the
 // shuffle after it. So is a look at the top cards (`arrangeTop`: scry, surveil, Dig Through Time), and so is putting a
-// card back on the library (`putOnLibrary`: Brainstorm). The module keeps count of the turn and of the land drop, and nothing else is enforced: a second
+// card back on the library (`putOnLibrary`: Brainstorm). The module keeps count of the turn, of the land drop and of the commander's casts, and nothing else is enforced: a second
 // land in a turn is allowed and shows as over the limit, because cards like Exploration allow it.
 //
 // Cards are names, and a deck holds many of the same name, so a card in a zone is found by its place in the list.
@@ -32,9 +32,14 @@ export type Game = {
   onThePlay: boolean;
   // The lands played from the hand this turn.
   landDrops: number;
+  // The commander while it is in the command zone, as a list so that it moves like the other cards. Empty when the
+  // commander is somewhere else, or the deck has none.
+  command: string[];
+  // How many times the commander was cast from the command zone.
+  casts: number;
 };
 
-export type Zone = "hand" | "battlefield" | "graveyard";
+export type Zone = "hand" | "battlefield" | "graveyard" | "command";
 
 // What a card does when you play it: a land is played as your land drop, a permanent stays on the battlefield, and a
 // spell, an instant or a sorcery, resolves and goes to the graveyard.
@@ -54,11 +59,11 @@ export function cardKind(typeLine: string | null | undefined, back = false): Kin
   return "permanent";
 }
 
-// Starts the game from a kept hand. The first turn begins: if you are on the draw you take its card, when the
-// library has one.
-export function startGame(opening: Opening, onThePlay: boolean): Game {
+// Starts the game from a kept hand, with the commander in the command zone. The first turn begins: if you are on the
+// draw you take its card, when the library has one.
+export function startGame(opening: Opening, onThePlay: boolean, commander: string | null = null): Game {
   if (!opening.kept) throw new Error("The hand has to be kept before the game starts.");
-  const game: Game = { hand: [...opening.hand], library: [...opening.library], battlefield: [], graveyard: [], turn: 1, onThePlay, landDrops: 0 };
+  const game: Game = { hand: [...opening.hand], library: [...opening.library], battlefield: [], graveyard: [], turn: 1, onThePlay, landDrops: 0, command: commander ? [commander] : [], casts: 0 };
   return onThePlay || !canDraw(game) ? game : draw(game);
 }
 
@@ -162,17 +167,28 @@ export function play(game: Game, index: number, kind: Kind): Game {
   return kind === "land" ? { ...moved, landDrops: moved.landDrops + 1 } : moved;
 }
 
+// Casts the commander from the command zone. A permanent stays on the battlefield, and a spell, which is the back of
+// some modal double-faced commanders, goes to the graveyard. Casting it from the hand is `play`, and isn't counted.
+export function castCommander(game: Game, kind: Kind): Game {
+  const moved = moveCard(game, "command", 0, kind === "spell" ? "graveyard" : "battlefield");
+  return { ...moved, casts: moved.casts + 1 };
+}
+
+// What the next cast from the command zone costs on top of the commander's own cost: {2} for each cast before it
+// (rule 903.8). It is only shown; nothing here pays for a card.
+export const commanderTax = (game: Game): number => game.casts * 2;
+
 // The double-faced cards showing their back are kept by name: only basic lands come in numbers, and none has a back,
 // so a name stands for one card. This is which of them still show it after a move from `before` to `after`. A card
-// that changes zones comes front side up, except a modal double-faced card put from the hand onto the battlefield,
-// where the side showing is the face that was played. The commander is in none of the zones, so it stays as it is.
+// that changes zones comes front side up, except a modal double-faced card put onto the battlefield from the hand or
+// the command zone, where the side showing is the face that was played.
 export function turnedAfter(turned: readonly string[], before: Game, after: Game, isModal: (name: string) => boolean): string[] {
-  const zones = ["hand", "library", "battlefield", "graveyard"] as const;
+  const zones = ["hand", "library", "battlefield", "graveyard", "command"] as const;
   const zoneOf = (game: Game, name: string) => zones.find((zone) => game[zone].includes(name));
   return turned.filter((name) => {
     const from = zoneOf(before, name);
     const to = zoneOf(after, name);
-    return from === to || (from === "hand" && to === "battlefield" && isModal(name));
+    return from === to || ((from === "hand" || from === "command") && to === "battlefield" && isModal(name));
   });
 }
 
