@@ -6,7 +6,7 @@
 // hand, so an effect that isn't a move you can make (a counter, a trigger) isn't played. A search of the library
 // is one of the moves: `takeFromLibrary` takes a card to the hand or the battlefield, and `shuffleLibrary` is the
 // shuffle after it. So is a look at the top cards (`arrangeTop`: scry, surveil, Dig Through Time), and so is putting a
-// card back on the library (`putOnLibrary`: Brainstorm). The module keeps count of the turn, of the land drop and of the commander's casts, and nothing else is enforced: a second
+// card back on the library (`putOnLibrary`: Brainstorm). The module keeps count of the turn, of the land drop, of the commander's casts and of what is tapped, and nothing else is enforced: a second
 // land in a turn is allowed and shows as over the limit, because cards like Exploration allow it.
 //
 // Cards are names, and a deck holds many of the same name, so a card in a zone is found by its place in the list.
@@ -37,6 +37,8 @@ export type Game = {
   command: string[];
   // How many times the commander was cast from the command zone.
   casts: number;
+  // The places in `battlefield` of the permanents that are tapped.
+  tapped: number[];
 };
 
 export type Zone = "hand" | "battlefield" | "graveyard" | "command";
@@ -63,7 +65,7 @@ export function cardKind(typeLine: string | null | undefined, back = false): Kin
 // draw you take its card, when the library has one.
 export function startGame(opening: Opening, onThePlay: boolean, commander: string | null = null): Game {
   if (!opening.kept) throw new Error("The hand has to be kept before the game starts.");
-  const game: Game = { hand: [...opening.hand], library: [...opening.library], battlefield: [], graveyard: [], turn: 1, onThePlay, landDrops: 0, command: commander ? [commander] : [], casts: 0 };
+  const game: Game = { hand: [...opening.hand], library: [...opening.library], battlefield: [], graveyard: [], turn: 1, onThePlay, landDrops: 0, command: commander ? [commander] : [], casts: 0, tapped: [] };
   return onThePlay || !canDraw(game) ? game : draw(game);
 }
 
@@ -76,12 +78,22 @@ export function draw(game: Game): Game {
   return { ...game, hand: [...game.hand, top], library };
 }
 
-// Begins the next turn: the land drop comes back and you draw. With an empty library nothing is drawn, which in a
-// real game would lose it for you.
+// Begins the next turn: your permanents untap, the land drop comes back and you draw. With an empty library nothing is
+// drawn, which in a real game would lose it for you.
 export function nextTurn(game: Game): Game {
-  const next = { ...game, turn: game.turn + 1, landDrops: 0 };
+  const next = { ...game, turn: game.turn + 1, landDrops: 0, tapped: [] };
   return canDraw(next) ? draw(next) : next;
 }
+
+// Taps the permanent at `index` of the battlefield, or untaps it if it is tapped. What tapping it does is up to you.
+export function toggleTapped(game: Game, index: number): Game {
+  if (!Number.isInteger(index) || index < 0 || index >= game.battlefield.length) throw new Error(`There is no card ${index} on the battlefield.`);
+  const tapped = game.tapped.includes(index) ? game.tapped.filter((i) => i !== index) : [...game.tapped, index];
+  return { ...game, tapped };
+}
+
+// The tapped places once the card at `index` has left the battlefield: the cards after it move up one place.
+const tappedWithout = (tapped: readonly number[], index: number) => tapped.filter((i) => i !== index).map((i) => (i > index ? i - 1 : i));
 
 // Moves the card at `index` of one zone to the end of another. A card that arrives on the battlefield or in the
 // graveyard goes to the end of that list, and one that goes back to the hand to the end of the hand.
@@ -89,7 +101,8 @@ export function moveCard(game: Game, from: Zone, index: number, to: Zone): Game 
   if (from === to) throw new Error("A card can't move to the zone it is in.");
   const source = game[from];
   if (!Number.isInteger(index) || index < 0 || index >= source.length) throw new Error(`There is no card ${index} in the ${from}.`);
-  return { ...game, [from]: source.filter((_, i) => i !== index), [to]: [...game[to], source[index]] };
+  const moved = { ...game, [from]: source.filter((_, i) => i !== index), [to]: [...game[to], source[index]] };
+  return from === "battlefield" ? { ...moved, tapped: tappedWithout(game.tapped, index) } : moved;
 }
 
 // Where a card taken from the library goes.
@@ -158,7 +171,8 @@ export function putOnLibrary(game: Game, from: Zone, index: number, end: "top" |
   const source = game[from];
   if (!Number.isInteger(index) || index < 0 || index >= source.length) throw new Error(`There is no card ${index} in the ${from}.`);
   const card = source[index];
-  return { ...game, [from]: source.filter((_, i) => i !== index), library: end === "top" ? [card, ...game.library] : [...game.library, card] };
+  const moved = { ...game, [from]: source.filter((_, i) => i !== index), library: end === "top" ? [card, ...game.library] : [...game.library, card] };
+  return from === "battlefield" ? { ...moved, tapped: tappedWithout(game.tapped, index) } : moved;
 }
 
 // Plays the card at `index` of the hand by its kind. A land counts as a land drop.

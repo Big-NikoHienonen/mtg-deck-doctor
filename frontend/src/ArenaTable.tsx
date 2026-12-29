@@ -3,7 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { getCardInfoBatch, getDeck, UNREACHABLE, type CardFace, type CardInfo, type Deck, type ImageVersion } from "./api";
 import FlipButton from "./FlipButton";
 import FlipCard from "./FlipCard";
-import { LAND_DROPS, PLACES, arrangeTop, battlefieldOf, canDraw, cardKind, castCommander, colorsOnBattlefield, commanderTax, draw, moveCard, nextTurn, overLandDrop, play, putOnLibrary, shuffleLibrary, startGame, takeFromLibrary, takeToTop, turnedAfter, type Fetched, type Game, type Place, type Zone } from "./game";
+import { LAND_DROPS, PLACES, arrangeTop, battlefieldOf, canDraw, cardKind, castCommander, colorsOnBattlefield, commanderTax, draw, moveCard, nextTurn, overLandDrop, play, putOnLibrary, shuffleLibrary, startGame, takeFromLibrary, takeToTop, toggleTapped, turnedAfter, type Fetched, type Game, type Place, type Zone } from "./game";
 import { clampCount, isUntouched, lookNote, moveRow, resizeLook, setPlace, startLook, summarize, type LookRow } from "./look";
 import ManaCost from "./ManaCost";
 import ManaPips from "./ManaPips";
@@ -62,7 +62,8 @@ const SETTLE_MS = 350;
 // The table: a deck's opening hand, and then a game played alone. The deck's 99 cards are shuffled and seven are
 // drawn; you keep the hand or mulligan, as often as you like (opening.ts). Once you keep, the game starts at turn 1,
 // and you draw, play cards and move them to the graveyard by hand (game.ts). The commander waits in the command zone:
-// you cast it from there and can send it back, and the zone shows the commander tax.
+// you cast it from there and can send it back, and the zone shows the commander tax. A click on a permanent taps or
+// untaps it; a right click, or a held finger, opens the large view with what else can be done.
 // You can search the library for a card and take it to your hand or the battlefield (search.ts lists and filters it),
 // look at the top cards of the library and decide where each goes (look.ts), and put a card back on the library.
 // A double-faced card can be turned over wherever it is. On the battlefield that is a move; a modal one turned over in
@@ -236,7 +237,7 @@ export default function ArenaTable() {
   }
 
   // What a card on the table does besides its click. `open` shows the large view of the card. The cards of the hand
-  // are `holdable`: a click plays them, so a finger held on one opens it instead.
+  // and the battlefield are `holdable`: a click plays or taps them, so a finger held on one opens it instead.
   function cardEvents(name: string, prefer: Prefer, open: (from: HTMLElement) => void, holdable = false): HTMLAttributes<HTMLElement> {
     const events: HTMLAttributes<HTMLElement> = {
       onPointerEnter: (e) => {
@@ -596,6 +597,13 @@ export default function ArenaTable() {
     if (game) commit(moveCard(game, from, index, to), message);
   }
 
+  // Taps or untaps a permanent. It is a move like any other, so Undo takes it back.
+  function tap(place: number) {
+    if (!game) return;
+    const name = game.battlefield[place];
+    commit(toggleTapped(game, place), `${game.tapped.includes(place) ? "Untapped" : "Tapped"} ${sideName(name, turned.includes(name))}.`);
+  }
+
   // Casts the commander as the side it is showing.
   function castNow() {
     if (!game || game.command.length === 0) return;
@@ -852,10 +860,12 @@ export default function ArenaTable() {
                 battlefield={game.battlefield}
                 offset={0}
                 empty="No lands yet."
+                tapped={game.tapped}
                 picture={picture}
                 flipButton={flipButton}
+                onTap={tap}
                 onOpen={(pos, from) => openZoom("battlefield", pos, from)}
-                events={(name, pos) => cardEvents(name, "side", (el) => openZoom("battlefield", pos, el))}
+                events={(name, pos) => cardEvents(name, "side", (el) => openZoom("battlefield", pos, el), true)}
               />
               <FieldRow
                 label="Other permanents"
@@ -863,10 +873,12 @@ export default function ArenaTable() {
                 battlefield={game.battlefield}
                 offset={fieldLands.length}
                 empty="Nothing else yet."
+                tapped={game.tapped}
                 picture={picture}
                 flipButton={flipButton}
+                onTap={tap}
                 onOpen={(pos, from) => openZoom("battlefield", pos, from)}
-                events={(name, pos) => cardEvents(name, "side", (el) => openZoom("battlefield", pos, el))}
+                events={(name, pos) => cardEvents(name, "side", (el) => openZoom("battlefield", pos, el), true)}
               />
             </div>
           ) : (
@@ -1053,7 +1065,9 @@ function Preview({ box, prefer, children }: { box: Box; prefer: Prefer; children
 
 // One row of the battlefield, as small cards. `places` are the cards' places in the battlefield list, and `offset` is
 // where the row starts among all the cards of the battlefield as the large view walks them.
-function FieldRow({ label, places, battlefield, offset, empty, picture, flipButton, onOpen, events }: { label: string; places: number[]; battlefield: string[]; offset: number; empty: string; picture: (name: string) => ReactNode; flipButton: (name: string) => ReactNode; onOpen: (pos: number, from: HTMLElement) => void; events: (name: string, pos: number) => HTMLAttributes<HTMLElement> }) {
+// A row of the battlefield. A click taps or untaps a card; Shift+Enter looks closer, for a keyboard with no menu key.
+// `onTap` takes the card's place on the battlefield, and `onOpen` its place in the order shown.
+function FieldRow({ label, places, battlefield, offset, empty, tapped, picture, flipButton, onTap, onOpen, events }: { label: string; places: number[]; battlefield: string[]; offset: number; empty: string; tapped: number[]; picture: (name: string) => ReactNode; flipButton: (name: string) => ReactNode; onTap: (place: number) => void; onOpen: (pos: number, from: HTMLElement) => void; events: (name: string, pos: number) => HTMLAttributes<HTMLElement> }) {
   return (
     <div className="ar-row">
       <span className="ar-zone-label">
@@ -1066,9 +1080,24 @@ function FieldRow({ label, places, battlefield, offset, empty, picture, flipButt
           {places.map((place, i) => {
             const name = battlefield[place];
             const { onPointerEnter, onPointerLeave, ...card } = events(name, offset + i);
+            const isTapped = tapped.includes(place);
+            // A key that stays with the card when one before it leaves, so that only a card tapped or untapped turns.
+            const key = `${name}#${battlefield.slice(0, place).filter((other) => other === name).length}`;
             return (
-              <li key={place} onPointerEnter={onPointerEnter} onPointerLeave={onPointerLeave}>
-                <button type="button" className="ar-fcard" aria-label={`${name}, look closer`} onClick={(e) => onOpen(offset + i, e.currentTarget)} {...card}>
+              <li key={key} className={isTapped ? "is-tapped" : undefined} onPointerEnter={onPointerEnter} onPointerLeave={onPointerLeave}>
+                <button
+                  type="button"
+                  className="ar-fcard"
+                  aria-label={`Tap ${name}`}
+                  aria-pressed={isTapped}
+                  onClick={() => onTap(place)}
+                  onKeyDown={(e) => {
+                    if (e.key !== "Enter" || !e.shiftKey) return;
+                    e.preventDefault();
+                    onOpen(offset + i, e.currentTarget);
+                  }}
+                  {...card}
+                >
                   {picture(name)}
                 </button>
                 {flipButton(name)}

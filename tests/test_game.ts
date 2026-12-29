@@ -6,7 +6,7 @@
  *     node tests/test_game.ts
  */
 
-import { LAND_DROPS, PLACES, arrangeTop, battlefieldOf, canDraw, cardKind, castCommander, colorsOnBattlefield, commanderTax, draw, moveCard, nextTurn, overLandDrop, play, putOnLibrary, shuffleLibrary, startGame, takeFromLibrary, takeToTop, turnedAfter } from "../frontend/src/game.ts";
+import { LAND_DROPS, PLACES, arrangeTop, battlefieldOf, canDraw, cardKind, castCommander, colorsOnBattlefield, commanderTax, draw, moveCard, nextTurn, overLandDrop, play, putOnLibrary, shuffleLibrary, startGame, takeFromLibrary, takeToTop, toggleTapped, turnedAfter } from "../frontend/src/game.ts";
 import type { Game, Kind, Look, Place, Zone } from "../frontend/src/game.ts";
 import { deal, keep, mulligan, shuffled } from "../frontend/src/opening.ts";
 
@@ -122,7 +122,7 @@ check("a card with one face is the same either way", cardKind("Basic Land — Fo
 
 // ---- moving cards
 {
-  const g: Game = { hand: ["Forest", "Island", "Forest", "Card 1", "Card 5"], library: ["Card 9"], battlefield: ["Card 2"], graveyard: ["Card 3"], turn: 4, onThePlay: false, landDrops: 0, command: [], casts: 0 };
+  const g: Game = { hand: ["Forest", "Island", "Forest", "Card 1", "Card 5"], library: ["Card 9"], battlefield: ["Card 2"], graveyard: ["Card 3"], turn: 4, onThePlay: false, landDrops: 0, command: [], casts: 0, tapped: [] };
   const m = moveCard(g, "hand", 1, "battlefield");
   check("a card moved leaves its zone", JSON.stringify(m.hand) === JSON.stringify(["Forest", "Forest", "Card 1", "Card 5"]));
   check("a card moved arrives at the end of the other", JSON.stringify(m.battlefield) === JSON.stringify(["Card 2", "Island"]));
@@ -145,7 +145,7 @@ check("a card with one face is the same either way", cardKind("Basic Land — Fo
 
 // ---- playing a card
 {
-  const g: Game = { hand: ["Forest", "Card 1", "Card 5", "Island"], library: ["Card 9"], battlefield: [], graveyard: [], turn: 2, onThePlay: true, landDrops: 0, command: [], casts: 0 };
+  const g: Game = { hand: ["Forest", "Card 1", "Card 5", "Island"], library: ["Card 9"], battlefield: [], graveyard: [], turn: 2, onThePlay: true, landDrops: 0, command: [], casts: 0, tapped: [] };
   const land = play(g, 0, "land");
   check("a land goes to the battlefield and counts as the land drop", land.battlefield[0] === "Forest" && land.landDrops === 1 && land.hand.length === 3);
   const perm = play(g, 1, "permanent");
@@ -166,7 +166,7 @@ check("a card with one face is the same either way", cardKind("Basic Land — Fo
 
 // ---- searching the library
 {
-  const g: Game = { hand: ["H1", "H2"], library: ["L0", "L1", "L2", "Forest", "L4"], battlefield: ["B1"], graveyard: ["G1"], turn: 3, onThePlay: false, landDrops: 1, command: [], casts: 0 };
+  const g: Game = { hand: ["H1", "H2"], library: ["L0", "L1", "L2", "Forest", "L4"], battlefield: ["B1"], graveyard: ["G1"], turn: 3, onThePlay: false, landDrops: 1, command: [], casts: 0, tapped: [] };
   const toHand = takeFromLibrary(g, 1, "hand");
   check("a card taken to the hand leaves the library", toHand.library.join() === "L0,L2,Forest,L4");
   check("a card taken to the hand arrives last", toHand.hand.join() === "H1,H2,L1");
@@ -206,7 +206,7 @@ check("a card with one face is the same either way", cardKind("Basic Land — Fo
 
 // ---- searching for a card to put on top
 {
-  const g: Game = { hand: ["H1"], library: ["L0", "L1", "L2", "Forest", "L4", "L5", "L6"], battlefield: ["B1"], graveyard: ["G1"], turn: 3, onThePlay: false, landDrops: 1, command: [], casts: 0 };
+  const g: Game = { hand: ["H1"], library: ["L0", "L1", "L2", "Forest", "L4", "L5", "L6"], battlefield: ["B1"], graveyard: ["G1"], turn: 3, onThePlay: false, landDrops: 1, command: [], casts: 0, tapped: [] };
   const topped = takeToTop(g, 3, seeded(4));
   check("the card taken is on top", topped.library[0] === "Forest");
   check("no card is lost or made", topped.library.length === g.library.length && sorted(topped.library) === sorted(g.library));
@@ -225,7 +225,7 @@ check("a card with one face is the same either way", cardKind("Basic Land — Fo
 
 // ---- looking at the top of the library
 {
-  const g: Game = { hand: ["H1", "H2"], library: ["L0", "L1", "L2", "Forest", "L4"], battlefield: ["B1"], graveyard: ["G1"], turn: 3, onThePlay: false, landDrops: 1, command: [], casts: 0 };
+  const g: Game = { hand: ["H1", "H2"], library: ["L0", "L1", "L2", "Forest", "L4"], battlefield: ["B1"], graveyard: ["G1"], turn: 3, onThePlay: false, landDrops: 1, command: [], casts: 0, tapped: [] };
   const plan = (...steps: [number, Place][]): Look[] => steps.map(([index, to]) => ({ index, to }));
   const lib = (game: Game) => game.library.join();
 
@@ -271,7 +271,7 @@ check("a card with one face is the same either way", cardKind("Basic Land — Fo
   const rand = seeded(31);
   let ok = true, why = "";
   for (let run = 0; run < 400 && ok; run++) {
-    const big: Game = { hand: ["h"], library: Array.from({ length: 12 }, (_, i) => `c${i}`), battlefield: ["b"], graveyard: ["g"], turn: 2, onThePlay: true, landDrops: 0, command: [], casts: 0 };
+    const big: Game = { hand: ["h"], library: Array.from({ length: 12 }, (_, i) => `c${i}`), battlefield: ["b"], graveyard: ["g"], turn: 2, onThePlay: true, landDrops: 0, command: [], casts: 0, tapped: [] };
     const n = 1 + Math.floor(rand() * 12);
     const order = shuffled(Array.from({ length: n }, (_, i) => i), rand);
     const steps = order.map((index) => ({ index, to: PLACES[Math.floor(rand() * PLACES.length)] }));
@@ -287,7 +287,7 @@ check("a card with one face is the same either way", cardKind("Basic Land — Fo
 
 // ---- putting a card back on the library
 {
-  const g: Game = { hand: ["X", "Y", "X"], library: ["L0", "L1"], battlefield: ["B1", "B2"], graveyard: ["G1"], turn: 3, onThePlay: false, landDrops: 1, command: [], casts: 0 };
+  const g: Game = { hand: ["X", "Y", "X"], library: ["L0", "L1"], battlefield: ["B1", "B2"], graveyard: ["G1"], turn: 3, onThePlay: false, landDrops: 1, command: [], casts: 0, tapped: [] };
   const top = putOnLibrary(g, "hand", 1, "top");
   check("a card put on top becomes the top of the library", top.library.join() === "Y,L0,L1" && top.hand.join() === "X,X");
   const bottom = putOnLibrary(g, "hand", 0, "bottom");
@@ -313,7 +313,7 @@ check("a card with one face is the same either way", cardKind("Basic Land — Fo
 
 // ---- reading the table
 {
-  const g: Game = { hand: [], library: [], battlefield: ["Forest", "Card 1", "Island", "Card 5", "Forest"], graveyard: [], turn: 1, onThePlay: true, landDrops: 0, command: [], casts: 0 };
+  const g: Game = { hand: [], library: [], battlefield: ["Forest", "Card 1", "Island", "Card 5", "Forest"], graveyard: [], turn: 1, onThePlay: true, landDrops: 0, command: [], casts: 0, tapped: [] };
   check("the lands on the battlefield, by place", battlefieldOf(g, "land", kindOf).join() === "0,2,4");
   check("the permanents on the battlefield, by place", battlefieldOf(g, "permanent", kindOf).join() === "1");
   check("a kind with none is an empty list", battlefieldOf(g, "spell", () => "land").length === 0 && battlefieldOf({ ...g, battlefield: [] }, "land", kindOf).length === 0);
@@ -362,6 +362,8 @@ check("a card with one face is the same either way", cardKind("Basic Land — Fo
         const from = (["hand", "battlefield", "graveyard"] as const)[Math.floor(rand() * 3)];
         if (g[from].length === 0) continue;
         g = putOnLibrary(g, from, Math.floor(rand() * g[from].length), rand() < 0.5 ? "top" : "bottom");
+      } else if (r < 0.85 && g.battlefield.length > 0) {
+        g = toggleTapped(g, Math.floor(rand() * g.battlefield.length));
       } else if (r < 0.87 && g.command.length > 0) {
         g = castCommander(g, "permanent"); casts++;
       } else if (r < 0.92) {
@@ -378,6 +380,7 @@ check("a card with one face is the same either way", cardKind("Basic Land — Fo
       }
       if (sorted(everything(g)) !== sorted([...deck, "Boss"])) { ok = false; why = "cards changed"; }
       else if (g.casts !== casts) { ok = false; why = `casts ${g.casts} vs ${casts}`; }
+      else if (new Set(g.tapped).size !== g.tapped.length || g.tapped.some((i) => i < 0 || i >= g.battlefield.length)) { ok = false; why = `tapped ${g.tapped} of ${g.battlefield.length}`; }
       else if (g.turn !== turns) { ok = false; why = `turn ${g.turn} vs ${turns}`; }
       else if (g.landDrops !== lands) { ok = false; why = `land drops ${g.landDrops} vs ${lands}`; }
       else if (before === g) { ok = false; why = "the game wasn't replaced"; }
@@ -409,9 +412,28 @@ check("a card with one face is the same either way", cardKind("Basic Land — Fo
   check("turns, draws and shuffles leave the commander and the count", [nextTurn(back), draw(back), shuffleLibrary(back, seeded(2))].every((g) => g.command.join() === "Boss" && g.casts === 1));
 }
 
+// ---- tapping
+{
+  const g: Game = { hand: ["H"], library: ["L0", "L1", "L2"], battlefield: ["A", "B", "C", "D"], graveyard: ["G"], turn: 3, onThePlay: false, landDrops: 0, command: ["Boss"], casts: 0, tapped: [] };
+  const two = toggleTapped(toggleTapped(g, 1), 3);
+  const names = (x: Game) => x.tapped.map((i) => x.battlefield[i]).sort().join();
+  check("a game starts with nothing tapped", startGame(kept, true).tapped.length === 0);
+  check("tapping taps the card at that place", names(two) === "B,D");
+  check("tapping it again untaps it", names(toggleTapped(two, 1)) === "D");
+  check("only a place on the battlefield can be tapped", [-1, 4, 0.5, NaN].every((i) => throws(() => toggleTapped(g, i))));
+  check("a card leaving moves no tap onto another card", (["hand", "graveyard"] as const).every((to) => names(moveCard(two, "battlefield", 0, to)) === "B,D" && names(moveCard(two, "battlefield", 2, to)) === "B,D"));
+  check("a tapped card that leaves takes its tap with it", names(moveCard(two, "battlefield", 1, "graveyard")) === "D" && names(moveCard(two, "battlefield", 3, "hand")) === "B");
+  check("...also when it goes to the library", names(putOnLibrary(two, "battlefield", 1, "top")) === "D" && names(putOnLibrary(two, "battlefield", 0, "bottom")) === "B,D");
+  check("a card arrives untapped", [moveCard(two, "hand", 0, "battlefield"), takeFromLibrary(two, 0, "battlefield"), arrangeTop(two, [{ index: 0, to: "battlefield" }]), castCommander(two, "permanent")].every((x) => x.battlefield.length === 5 && names(x) === "B,D"));
+  check("a card that left and came back is untapped", names(moveCard(moveCard(two, "battlefield", 1, "hand"), "hand", 1, "battlefield")) === "D");
+  check("moves elsewhere leave the taps", [moveCard(two, "hand", 0, "graveyard"), putOnLibrary(two, "graveyard", 0, "top"), draw(two), shuffleLibrary(two, seeded(4))].every((x) => names(x) === "B,D"));
+  check("the next turn untaps everything", nextTurn(two).tapped.length === 0);
+  check("two cards of a name are tapped one at a time", toggleTapped({ ...g, battlefield: ["Forest", "Forest"] }, 1).tapped.join() === "1");
+}
+
 // ---- double-faced cards: which of them still show their back after a move
 {
-  const table: Game = { hand: ["Modal", "Changer", "Forest"], library: ["Deep", "Forest"], battlefield: ["Field"], graveyard: ["Ghost"], turn: 3, onThePlay: false, landDrops: 0, command: [], casts: 0 };
+  const table: Game = { hand: ["Modal", "Changer", "Forest"], library: ["Deep", "Forest"], battlefield: ["Field"], graveyard: ["Ghost"], turn: 3, onThePlay: false, landDrops: 0, command: [], casts: 0, tapped: [] };
   const modal = (name: string) => name === "Modal" || name === "Ghost" || name === "Deep";
   const after = (turned: string[], next: Game) => turnedAfter(turned, table, next, modal).join();
   const all = ["Modal", "Changer", "Deep", "Field", "Ghost", "Commander"];

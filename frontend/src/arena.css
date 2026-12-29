@@ -673,8 +673,15 @@ button.ar-library:focus-visible {
   list-style: none;
 }
 
+/* A tapped card lies on its side, and its place widens to the card's height so that its neighbors make room. */
 .ar-row-cards > li {
+  --fh: calc(var(--fw) * 680 / 488);
   width: var(--fw);
+  transition: width 140ms ease;
+}
+
+.ar-row-cards > li.is-tapped {
+  width: var(--fh);
 }
 
 .ar-row-empty {
@@ -691,7 +698,8 @@ button.ar-library:focus-visible {
 
 .ar-fcard {
   display: block;
-  width: 100%;
+  width: var(--fw);
+  transform: translate(var(--shift, 0px), var(--lift, 0px)) rotate(var(--angle, 0deg));
   aspect-ratio: 488 / 680;
   padding: 0;
   overflow: hidden;
@@ -701,6 +709,12 @@ button.ar-library:focus-visible {
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
   cursor: pointer;
   transition: transform 140ms ease;
+}
+
+/* Turned about its middle, then moved right by half of what it grew in width. */
+.is-tapped > .ar-fcard {
+  --shift: calc((var(--fh) - var(--fw)) / 2);
+  --angle: 90deg;
 }
 
 .ar-fcard img {
@@ -714,7 +728,7 @@ button.ar-library:focus-visible {
 
 @media (hover: hover) {
   .ar-fcard:hover {
-    transform: translateY(-4px);
+    --lift: -4px;
   }
 }
 
@@ -856,10 +870,19 @@ button.ar-library:focus-visible {
     transform: translateY(-6px);
   }
 
-  .ar li:has(> .flip-on-card):hover > .ar-fcard,
+  .ar li:has(> .flip-on-card):hover > .ar-fcard {
+    --lift: -4px;
+  }
+
   .ar-row-cards > li:hover > .flip-on-card {
     transform: translateY(-4px);
   }
+}
+
+/* On a tapped card the button stays on the card, which starts lower. */
+.ar .ar-row-cards > li.is-tapped > .flip-on-card {
+  top: calc((var(--fh) - var(--fw)) / 2 + 4px);
+  right: 6px;
 }
 
 .ar .ar-flip-btn {
@@ -1604,7 +1627,8 @@ button.ar-library:focus-visible {
   }
 
   .ar-card,
-  .ar-fcard {
+  .ar-fcard,
+  .ar-row-cards > li {
     transition: none;
   }
 
