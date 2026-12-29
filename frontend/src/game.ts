@@ -41,12 +41,14 @@ export type Zone = "hand" | "battlefield" | "graveyard";
 export type Kind = "land" | "permanent" | "spell";
 
 // The kind of a card from its type line. A card with two faces counts as its front face, as the rest of the app
-// does, so "Sorcery // Land" is a spell. A card with no type line yet is taken to be a permanent.
-export function cardKind(typeLine: string | null | undefined): Kind {
+// does, so "Sorcery // Land" is a spell, unless `back` says that it is showing its back. A card with no type line yet
+// is taken to be a permanent.
+export function cardKind(typeLine: string | null | undefined, back = false): Kind {
   if (!typeLine) return "permanent";
+  const faces = typeLine.split("//");
   // The card types are what comes before the dash. A subtype after it, such as the Land of "Artifact — Land", isn't
   // a type.
-  const types = typeLine.split("//")[0].split("—")[0];
+  const types = ((back && faces[1]) || faces[0]).split("—")[0];
   if (/\bLand\b/.test(types)) return "land";
   if (/\b(Instant|Sorcery)\b/.test(types)) return "spell";
   return "permanent";
@@ -158,6 +160,20 @@ export function putOnLibrary(game: Game, from: Zone, index: number, end: "top" |
 export function play(game: Game, index: number, kind: Kind): Game {
   const moved = moveCard(game, "hand", index, kind === "spell" ? "graveyard" : "battlefield");
   return kind === "land" ? { ...moved, landDrops: moved.landDrops + 1 } : moved;
+}
+
+// The double-faced cards showing their back are kept by name: only basic lands come in numbers, and none has a back,
+// so a name stands for one card. This is which of them still show it after a move from `before` to `after`. A card
+// that changes zones comes front side up, except a modal double-faced card put from the hand onto the battlefield,
+// where the side showing is the face that was played. The commander is in none of the zones, so it stays as it is.
+export function turnedAfter(turned: readonly string[], before: Game, after: Game, isModal: (name: string) => boolean): string[] {
+  const zones = ["hand", "library", "battlefield", "graveyard"] as const;
+  const zoneOf = (game: Game, name: string) => zones.find((zone) => game[zone].includes(name));
+  return turned.filter((name) => {
+    const from = zoneOf(before, name);
+    const to = zoneOf(after, name);
+    return from === to || (from === "hand" && to === "battlefield" && isModal(name));
+  });
 }
 
 // Whether more lands were played this turn than the turn allows. The module lets it happen; the page shows it.

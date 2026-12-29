@@ -105,6 +105,7 @@ check("a transforming card has a back", C._info_from_card({"layout": "transform"
 check("a split or adventure card has one picture, so no back", C._info_from_card({"image_uris": {}, "card_faces": [{"name": "Fire"}, {"name": "Ice"}]})["hasBack"] is False)
 check("an ordinary card has no back", C._info_from_card({"image_uris": {}})["hasBack"] is False)
 check("a card listed with one face has no back", C._info_from_card({"card_faces": [art]})["hasBack"] is False)
+check("only a modal double-faced card can be played from either side", [C._info_from_card({"layout": l, "card_faces": [art, art]})["modal"] for l in ("modal_dfc", "transform", "split", "adventure")] == [True, False, False, False])
 
 
 def old(name: str, type_line: str, **extra) -> dict:
@@ -116,7 +117,8 @@ def cache_old() -> None:
         json.dumps(
             {
                 "Two Halves": old("Two Halves", "Creature // Creature"),
-                "Known": old("Known", "Creature // Creature", hasBack=True),
+                "Known": old("Known", "Creature // Creature", hasBack=True, modal=True),
+                "Half Done": old("Half Done", "Creature // Creature", hasBack=True),
                 "Plain": old("Plain", "Creature - Dragon"),
             }
         )
@@ -126,9 +128,9 @@ def cache_old() -> None:
 cache_old()
 asked.clear()
 answer.update(failed=[], not_found=[])
-batch = C.get_card_info_batch(["Two Halves", "Known", "Plain"])
-check("a batch asks again only for a two-part card cached before hasBack", asked == [["Two Halves"]], str(asked))
-check("...which comes back with it, and what was known stays", batch["info"]["Two Halves"]["hasBack"] is False and batch["info"]["Known"]["hasBack"] is True, str(batch["info"]))
+batch = C.get_card_info_batch(["Two Halves", "Half Done", "Known", "Plain"])
+check("a batch asks again only for a two-part card cached before hasBack or modal", asked == [["Two Halves", "Half Done"]], str(asked))
+check("...which comes back with them, and what was known stays", batch["info"]["Two Halves"]["hasBack"] is False and batch["info"]["Half Done"]["modal"] is False and batch["info"]["Known"]["modal"] is True, str(batch["info"]))
 check("...and a card that can't have a back is served as it was", "hasBack" not in batch["info"]["Plain"])
 
 cache_old()

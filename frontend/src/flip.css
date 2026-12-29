@@ -1,6 +1,13 @@
 /* Turning a double-faced card over: the card itself (FlipCard.tsx) and the button that does it (FlipButton.tsx). */
 
 /* The two sides lie one on the other, the back facing away, and the pair turns. */
+.flip-card,
+.flip-card-turn,
+.flip-card-front,
+.flip-card-back {
+  display: block;
+}
+
 .flip-card {
   perspective: 1200px;
 }

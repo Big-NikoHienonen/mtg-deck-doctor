@@ -739,6 +739,10 @@ export type CardInfo = {
   // Whether there is a picture of a back side to turn the card over to. Missing on a card cached before this was
   // recorded, which the backend fills in if the card can have one.
   hasBack?: boolean;
+  // Whether either side can be played from the hand (a modal double-faced card). Filled in along with hasBack.
+  modal?: boolean;
+  // Scryfall's full name, "Front // Back" for a card with two faces.
+  name?: string;
 };
 
 // Used to bucket the ledger by card type (Creatures/Instants/Lands/...), to

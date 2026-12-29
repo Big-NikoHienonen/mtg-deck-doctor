@@ -436,6 +436,7 @@ button.ar-library:focus-visible {
 
 .ar-zoom-art {
   height: max(200px, min(calc(100vh - 230px), 680px));
+  height: max(200px, min(calc(100dvh - 230px), 680px));
   max-width: calc(100vw - 32px);
   aspect-ratio: 488 / 680;
   overflow: hidden;
@@ -805,6 +806,68 @@ button.ar-library:focus-visible {
   }
 }
 
+/* ---- double-faced cards ---- */
+
+/* The boxes that hold art have a shape of their own, which a turning card fills. */
+.ar .flip-card,
+.ar .flip-card-turn,
+.ar .flip-card-front {
+  height: 100%;
+}
+
+/* The whole card turns, not a picture inside a frame that stays. */
+.ar-slot:has(.flip-card),
+.ar-card:has(.flip-card),
+.ar-fcard:has(.flip-card),
+.ar-zoom-art:has(.flip-card),
+.ar-preview:has(.flip-card),
+.ar-search-thumb:has(.flip-card),
+.ar-search-art:has(.flip-card) {
+  overflow: visible;
+  background: none;
+  box-shadow: none;
+}
+
+.ar .flip-card img {
+  border-radius: 4.75% / 3.4%;
+}
+
+.ar-turnable,
+.ar-row-cards > li {
+  position: relative;
+}
+
+/* The cards here are small, so the button on them is too. */
+.ar .flip-on-card {
+  width: 26px;
+  height: 26px;
+  font-size: 13px;
+  transition: transform 140ms ease;
+}
+
+/* A card that lifts under the pointer takes its button with it. */
+@media (hover: hover) {
+  .ar li:has(> .flip-on-card):hover > .ar-card {
+    transform: translateY(-6px);
+  }
+
+  .ar-hand > li:hover > .flip-on-card {
+    transform: translateY(-6px);
+  }
+
+  .ar li:has(> .flip-on-card):hover > .ar-fcard,
+  .ar-row-cards > li:hover > .flip-on-card {
+    transform: translateY(-4px);
+  }
+}
+
+.ar .ar-flip-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
 /* A finger held on a card looks at it; the phone's own menu for a held image mustn't open over that. */
 .ar-card,
 .ar-fcard,
@@ -989,9 +1052,11 @@ button.ar-library:focus-visible {
     grid-column: span 4;
   }
 
+  /* A phone's buttons take three rows. 100dvh is the height in view; 100vh counts the space under its toolbar too. */
   .ar-zoom-art {
     height: auto;
-    width: min(88vw, (100vh - 230px) * 0.7176);
+    width: min(88vw, (100vh - 270px) * 0.7176);
+    width: min(88vw, (100dvh - 270px) * 0.7176);
   }
 }
 

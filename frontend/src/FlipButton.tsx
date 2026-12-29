@@ -1,11 +1,14 @@
 import type { CSSProperties } from "react";
+import type { CardFace } from "./api";
 import { flip, useFace } from "./flipStore";
 import "./flip.css";
 
 // Turns a double-faced card over. Show it only for a card that has a back (CardInfo.hasBack). It is often inside
-// something clickable, such as a card tile, so the click stays here.
-export default function FlipButton({ name, className, style, label }: { name: string; className: string; style?: CSSProperties; label?: string }) {
-  const face = useFace(name);
+// something clickable, such as a card tile, so the click stays here. It turns the page's card (flipStore.ts) unless
+// `face` and `onFlip` hand it another, as Arena does.
+export default function FlipButton({ name, className, style, label, face: given, onFlip }: { name: string; className: string; style?: CSSProperties; label?: string; face?: CardFace; onFlip?: () => void }) {
+  const stored = useFace(name);
+  const face = given ?? stored;
   return (
     <button
       type="button"
@@ -16,7 +19,8 @@ export default function FlipButton({ name, className, style, label }: { name: st
       title={face === "back" ? "Show the front" : "Show the back"}
       onClick={(e) => {
         e.stopPropagation();
-        flip(name);
+        if (onFlip) onFlip();
+        else flip(name);
       }}
     >
       <svg className="flip-icon" viewBox="0 0 24 24" aria-hidden="true">

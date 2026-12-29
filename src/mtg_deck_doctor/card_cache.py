@@ -107,12 +107,12 @@ def _lacks_mana_production(cached: dict | None) -> bool:
     return bool(cached) and _is_current_schema(cached["info"]) and "producedMana" not in cached["info"]
 
 
-def _lacks_back(cached: dict | None) -> bool:
+def _lacks_faces(cached: dict | None) -> bool:
     """A usable entry that may be a double-faced card and was cached before `hasBack` was recorded. Only a type
     line with two halves ("Creature // Creature") can be one, so no other card is looked up again for it."""
     if not cached or not _is_current_schema(cached["info"]):
         return False
-    return "hasBack" not in cached["info"] and "//" in (cached["info"].get("typeLine") or "")
+    return "modal" not in cached["info"] and "//" in (cached["info"].get("typeLine") or "")
 
 
 def _load_cache() -> dict:
@@ -201,8 +201,12 @@ def _info_from_card(card: dict) -> dict:
         # Not in _CACHED_INFO_FIELDS either. get_card_info_batch fetches it for an entry without it, and keeps
         # the old entry when that fetch fails (see _lacks_mana_production).
         "producedMana": _produced_mana(card),
-        # Filled in the same way, but only a card whose type line has two halves can have a back (see _lacks_back).
+        # These two are filled in the same way, but only a card whose type line has two halves can have a back
+        # (see _lacks_faces).
         "hasBack": _has_back(card),
+        # Whether either side can be played from the hand, as with a modal double-faced card. A transforming card
+        # is only ever cast from its front.
+        "modal": card.get("layout") == "modal_dfc",
     }
 
 
@@ -231,7 +235,7 @@ def get_card_info(name: str, refresh: bool = False) -> dict | None:
     cached = cache.get(name)
     if not refresh:
         valid = _valid_cached_info(cached)
-        if valid is not None and not _lacks_back(cached):
+        if valid is not None and not _lacks_faces(cached):
             return valid
     try:
         info = _fetch_from_scryfall(name)
@@ -344,7 +348,7 @@ def get_card_info_batch(names: list[str], refresh: bool = False) -> dict:
             if refresh
             or _valid_cached_info(cache.get(name)) is None
             or _lacks_mana_production(cache.get(name))
-            or _lacks_back(cache.get(name))
+            or _lacks_faces(cache.get(name))
         )
     )
     not_found: set[str] = set()

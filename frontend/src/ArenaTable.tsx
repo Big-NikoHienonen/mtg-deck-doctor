@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState, type CSSProperties, type HTMLAttributes } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type HTMLAttributes, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
-import { getCardInfoBatch, getDeck, UNREACHABLE, type CardInfo, type Deck } from "./api";
-import { LAND_DROPS, PLACES, arrangeTop, battlefieldOf, canDraw, cardKind, colorsOnBattlefield, draw, moveCard, nextTurn, overLandDrop, play, putOnLibrary, shuffleLibrary, startGame, takeFromLibrary, takeToTop, type Fetched, type Game, type Place, type Zone } from "./game";
+import { getCardInfoBatch, getDeck, UNREACHABLE, type CardFace, type CardInfo, type Deck, type ImageVersion } from "./api";
+import FlipButton from "./FlipButton";
+import FlipCard from "./FlipCard";
+import { LAND_DROPS, PLACES, arrangeTop, battlefieldOf, canDraw, cardKind, colorsOnBattlefield, draw, moveCard, nextTurn, overLandDrop, play, putOnLibrary, shuffleLibrary, startGame, takeFromLibrary, takeToTop, turnedAfter, type Fetched, type Game, type Place, type Zone } from "./game";
 import { clampCount, isUntouched, lookNote, moveRow, resizeLook, setPlace, startLook, summarize, type LookRow } from "./look";
 import ManaCost from "./ManaCost";
 import ManaPips from "./ManaPips";
@@ -22,7 +24,7 @@ type ZoomState = { zone: Zone | "opening" | "command" | "library" | "look"; pos:
 type Entry = { name: string; index: number };
 type ZoomAction = { label: string; primary?: boolean; run: () => void };
 // The game as it was before a move, for undo.
-type Snapshot = { game: Game; note: string };
+type Snapshot = { game: Game; note: string; turned: string[] };
 // A library search while it is open: what is typed and the type chosen to narrow the list, and the cards taken so far.
 type Taken = { name: string; to: Fetched };
 type SearchState = { query: string; type: string | null; took: Taken[] };
@@ -62,6 +64,8 @@ const SETTLE_MS = 350;
 // and you draw, play cards and move them to the graveyard by hand (game.ts). The commander waits in the command zone.
 // You can search the library for a card and take it to your hand or the battlefield (search.ts lists and filters it),
 // look at the top cards of the library and decide where each goes (look.ts), and put a card back on the library.
+// A double-faced card can be turned over wherever it is. On the battlefield that is a move; a modal one turned over in
+// the hand is played as its back.
 export default function ArenaTable() {
   const { deckId } = useParams<{ deckId: string }>();
   // undefined while it loads, null if there is no such deck among yours.
@@ -79,6 +83,8 @@ export default function ArenaTable() {
   const [game, setGame] = useState<Game | null>(null);
   const [note, setNote] = useState("");
   const [past, setPast] = useState<Snapshot[]>([]);
+  // The double-faced cards showing their back, by name (turnedAfter in game.ts).
+  const [turned, setTurned] = useState<string[]>([]);
   const [zoom, setZoom] = useState<ZoomState | null>(null);
   const opener = useRef<HTMLElement | null>(null);
   // The library search, while it is open, and what opened it.
@@ -112,6 +118,7 @@ export default function ArenaTable() {
     setGame(null);
     setPast([]);
     setNote("");
+    setTurned([]);
     setZoom(null);
     setSearch(null);
     setLook(null);
@@ -140,11 +147,19 @@ export default function ArenaTable() {
     };
   }, [deckId]);
 
-  const kindOf = (name: string) => cardKind(info?.[name]?.typeLine);
+  const isModal = (name: string) => !!info?.[name]?.modal;
+  // What a card is on the battlefield is the side it shows. In the hand only a modal card can be played as its back.
+  const fieldKind = (name: string, showing = turned) => cardKind(info?.[name]?.typeLine, showing.includes(name));
+  const handKind = (name: string) => cardKind(info?.[name]?.typeLine, turned.includes(name) && isModal(name));
+  // The name of one side of a card.
+  const sideName = (name: string, back: boolean) => (back && info?.[name]?.name?.split(" // ")[1]) || name;
   // The battlefield is shown as the lands, then everything else. `fieldOrder` is that order, as places in the list.
-  const fieldLands = game ? battlefieldOf(game, "land", kindOf) : [];
-  const landPlaces = new Set(fieldLands);
-  const fieldOthers = game ? game.battlefield.map((_, i) => i).filter((i) => !landPlaces.has(i)) : [];
+  function fieldRows(of: Game, showing: string[]) {
+    const lands = battlefieldOf(of, "land", (name) => fieldKind(name, showing));
+    const landPlaces = new Set(lands);
+    return { lands, others: of.battlefield.map((_, i) => i).filter((i) => !landPlaces.has(i)) };
+  }
+  const { lands: fieldLands, others: fieldOthers } = game ? fieldRows(game, turned) : { lands: [], others: [] };
   const fieldOrder = [...fieldLands, ...fieldOthers];
 
   // The library search: what the library holds, by name, narrowed by what is typed and the type chosen.
@@ -306,6 +321,7 @@ export default function ArenaTable() {
     setGame(null);
     setPast([]);
     setNote("");
+    setTurned([]);
     setZoom(null);
     setSearch(null);
     setLook(null);
@@ -316,6 +332,7 @@ export default function ArenaTable() {
     setOpening(mulligan(opening, secureRandom));
     setDeals((n) => n + 1);
     setBottom(null);
+    setTurned([]);
   }
 
   // The kept hand becomes a game, which begins at turn 1.
@@ -327,6 +344,8 @@ export default function ArenaTable() {
     setPast([]);
     setBottom(null);
     setZoom(null);
+    // A card turned over to be read, and then put on the bottom, is front side up again when it is drawn.
+    setTurned((showing) => showing.filter((name) => !started.library.includes(name)));
     setNote(onThePlay ? "Turn 1. You're on the play, so you skip the draw." : drew ? `Turn 1. You drew ${started.hand[started.hand.length - 1]}.` : "Turn 1. Your library is empty, so you drew nothing.");
   }
 
@@ -355,7 +374,8 @@ export default function ArenaTable() {
   // Makes a move in the game, keeping the game before it for undo.
   function commit(next: Game, message: string) {
     if (!game) return;
-    setPast((p) => [...p, { game, note }]);
+    setPast((p) => [...p, { game, note, turned }]);
+    setTurned(turnedAfter(turned, game, next, isModal));
     setGame(next);
     setNote(message);
     setZoom(null);
@@ -365,9 +385,26 @@ export default function ArenaTable() {
     const last = past[past.length - 1];
     if (!last) return;
     setGame(last.game);
+    setTurned(last.turned);
     setNote(last.note);
     setPast(past.slice(0, -1));
     setZoom(null);
+  }
+
+  // ---- turning a double-faced card over. Anywhere but the battlefield it is only a look at the other side. There the
+  // side showing is what the card is, so it is a move, which Undo takes back.
+
+  function turnOver(name: string) {
+    const next = turned.includes(name) ? turned.filter((n) => n !== name) : [...turned, name];
+    setTurned(next);
+    if (!game || !game.battlefield.includes(name)) return;
+    setPast((p) => [...p, { game, note, turned }]);
+    setNote(next.includes(name) ? `Turned ${name} over to ${sideName(name, true)}.` : `${name} is front side up again.`);
+    // Its type may change, and with it its row: the large view stays on the card.
+    if (zoom?.zone === "battlefield") {
+      const rows = fieldRows(game, next);
+      setZoom({ zone: "battlefield", pos: [...rows.lands, ...rows.others].indexOf(fieldOrder[zoom.pos]) });
+    }
   }
 
   // ---- searching the library. Each card taken is a move of its own, so Undo takes them back one at a time, and the
@@ -538,8 +575,9 @@ export default function ArenaTable() {
 
   function playCard(index: number) {
     if (!game) return;
-    const name = game.hand[index];
-    const kind = kindOf(name);
+    const card = game.hand[index];
+    const name = sideName(card, turned.includes(card) && isModal(card));
+    const kind = handKind(card);
     const next = play(game, index, kind);
     commit(
       next,
@@ -589,7 +627,7 @@ export default function ArenaTable() {
       ];
     }
     if (zone === "hand") {
-      const kind = kindOf(name);
+      const kind = handKind(name);
       const actions: ZoomAction[] = [{ label: kind === "land" ? "Play land" : kind === "spell" ? "Cast" : "Play", primary: true, run: () => playCard(index) }];
       if (kind !== "permanent") actions.push({ label: kind === "land" ? "Onto battlefield, no land drop" : "Onto battlefield", run: () => moveTo("hand", index, "battlefield", `${name} is on the battlefield.`) });
       actions.push({ label: "Discard", run: () => moveTo("hand", index, "graveyard", `Discarded ${name}.`) });
@@ -629,8 +667,18 @@ export default function ArenaTable() {
   }
 
   const title = deck.name || deck.commander || "Your deck";
-  const imageOf = (name: string) => cardImageUrl(info?.[name]?.id, deck.printings[name], "normal");
-  const thumbOf = (name: string) => cardImageUrl(info?.[name]?.id, deck.printings[name], "small");
+  const faceOf = (name: string): CardFace => (turned.includes(name) ? "back" : "front");
+  // A card's picture, on the side it is showing. A card with a back turns over when that changes.
+  const picture = (name: string, version: ImageVersion = "normal", lazy = false) => (
+    <FlipCard name={name} hasBack={info?.[name]?.hasBack} face={faceOf(name)}>
+      {(face) => <Face name={name} src={cardImageUrl(info?.[name]?.id, deck.printings[name], version, face)} lazy={lazy} />}
+    </FlipCard>
+  );
+  const thumb = (name: string) => picture(name, "small", true);
+  const flipButton = (name: string) => (info?.[name]?.hasBack ? <FlipButton name={name} className="flip-on-card" face={faceOf(name)} onFlip={() => turnOver(name)} /> : null);
+  // What a card with a flip button over it does: the preview follows the pointer over the two of them together, so
+  // those events go on the box around them and the rest on the card.
+  const split = ({ onPointerEnter, onPointerLeave, ...card }: HTMLAttributes<HTMLElement>) => ({ box: { onPointerEnter, onPointerLeave }, card });
   const phase = game ? "playing" : !opening ? "loading" : bottom ? "bottoming" : "deciding";
   const need = opening ? bottomCount(opening.mulligans) : 0;
   const handNames = game ? game.hand : (opening?.hand ?? []);
@@ -702,15 +750,18 @@ export default function ArenaTable() {
             <div className="ar-zone">
               <span className="ar-zone-label">Command zone</span>
               {deck.commander ? (
-                <button
-                  type="button"
-                  className="ar-slot ar-pile"
-                  aria-label={`Commander: ${deck.commander}. Look closer.`}
-                  onClick={(e) => openZoom("command", 0, e.currentTarget)}
-                  {...cardEvents(deck.commander, "side", (el) => openZoom("command", 0, el))}
-                >
-                  <Face name={deck.commander} src={imageOf(deck.commander)} />
-                </button>
+                <div className="ar-turnable" {...split(cardEvents(deck.commander, "side", (el) => openZoom("command", 0, el))).box}>
+                  <button
+                    type="button"
+                    className="ar-slot ar-pile"
+                    aria-label={`Commander: ${deck.commander}. Look closer.`}
+                    onClick={(e) => openZoom("command", 0, e.currentTarget)}
+                    {...split(cardEvents(deck.commander, "side", (el) => openZoom("command", 0, el))).card}
+                  >
+                    {picture(deck.commander)}
+                  </button>
+                  {flipButton(deck.commander)}
+                </div>
               ) : (
                 <div className="ar-slot ar-empty">No commander</div>
               )}
@@ -744,15 +795,18 @@ export default function ArenaTable() {
               <div className="ar-zone">
                 <span className="ar-zone-label">Graveyard</span>
                 {topOfGraveyard ? (
-                  <button
-                    type="button"
-                    className="ar-slot ar-pile"
-                    aria-label={`Graveyard, ${cards(game.graveyard.length)}. Look through it.`}
-                    onClick={(e) => openZoom("graveyard", 0, e.currentTarget)}
-                    {...cardEvents(topOfGraveyard, "side", (el) => openZoom("graveyard", 0, el))}
-                  >
-                    <Face name={topOfGraveyard} src={imageOf(topOfGraveyard)} />
-                  </button>
+                  <div className="ar-turnable" {...split(cardEvents(topOfGraveyard, "side", (el) => openZoom("graveyard", 0, el))).box}>
+                    <button
+                      type="button"
+                      className="ar-slot ar-pile"
+                      aria-label={`Graveyard, ${cards(game.graveyard.length)}. Look through it.`}
+                      onClick={(e) => openZoom("graveyard", 0, e.currentTarget)}
+                      {...split(cardEvents(topOfGraveyard, "side", (el) => openZoom("graveyard", 0, el))).card}
+                    >
+                      {picture(topOfGraveyard)}
+                    </button>
+                    {flipButton(topOfGraveyard)}
+                  </div>
                 ) : (
                   <div className="ar-slot ar-empty">Empty</div>
                 )}
@@ -769,7 +823,8 @@ export default function ArenaTable() {
                 battlefield={game.battlefield}
                 offset={0}
                 empty="No lands yet."
-                imageOf={imageOf}
+                picture={picture}
+                flipButton={flipButton}
                 onOpen={(pos, from) => openZoom("battlefield", pos, from)}
                 events={(name, pos) => cardEvents(name, "side", (el) => openZoom("battlefield", pos, el))}
               />
@@ -779,7 +834,8 @@ export default function ArenaTable() {
                 battlefield={game.battlefield}
                 offset={fieldLands.length}
                 empty="Nothing else yet."
-                imageOf={imageOf}
+                picture={picture}
+                flipButton={flipButton}
                 onOpen={(pos, from) => openZoom("battlefield", pos, from)}
                 events={(name, pos) => cardEvents(name, "side", (el) => openZoom("battlefield", pos, el))}
               />
@@ -822,20 +878,22 @@ export default function ArenaTable() {
             <ul className={`ar-hand${game ? " is-play" : ""}`} key={deals}>
               {handNames.map((name, i) => {
                 const chosen = bottom?.includes(i) ?? false;
-                const verb = kindOf(name) === "spell" ? "Cast" : "Play";
+                const verb = handKind(name) === "spell" ? "Cast" : "Play";
+                const events = split(cardEvents(name, "above", (el) => openZoom(game ? "hand" : "opening", i, el), true));
                 return (
-                  <li key={i} style={{ "--i": game ? 0 : i } as CSSProperties}>
+                  <li key={i} style={{ "--i": game ? 0 : i } as CSSProperties} {...events.box}>
                     <button
                       type="button"
                       className={`ar-card${chosen ? " is-bottom" : ""}`}
                       aria-pressed={bottom ? chosen : undefined}
-                      aria-label={game ? `${verb} ${name}` : bottom ? `${name}, ${chosen ? "chosen for" : "put on"} the bottom` : `${name}, look closer`}
+                      aria-label={game ? `${verb} ${sideName(name, turned.includes(name) && isModal(name))}` : bottom ? `${name}, ${chosen ? "chosen for" : "put on"} the bottom` : `${name}, look closer`}
                       onClick={(e) => (game ? playCard(i) : bottom ? toggleBottom(i) : openZoom("opening", i, e.currentTarget))}
-                      {...cardEvents(name, "above", (el) => openZoom(game ? "hand" : "opening", i, el), true)}
+                      {...events.card}
                     >
-                      <Face name={name} src={imageOf(name)} />
+                      {picture(name)}
                       {chosen && <span className="ar-bottom-tag">Bottom</span>}
                     </button>
+                    {flipButton(name)}
                   </li>
                 );
               })}
@@ -896,8 +954,8 @@ export default function ArenaTable() {
           types={typeCounts(searchAll, typeLineOf)}
           search={search}
           infoOf={(name) => info?.[name]}
-          thumbOf={thumbOf}
-          artOf={imageOf}
+          thumb={thumb}
+          picture={picture}
           onQuery={(query) => setSearch({ ...search, query })}
           onType={(type) => setSearch({ ...search, type })}
           onTake={takeCard}
@@ -914,8 +972,8 @@ export default function ArenaTable() {
           rows={look}
           nameOf={(index) => game.library[index]}
           infoOf={(name) => info?.[name]}
-          thumbOf={thumbOf}
-          artOf={imageOf}
+          thumb={thumb}
+          picture={picture}
           untouched={isUntouched(look)}
           onCount={lookAt}
           onPlace={setLookPlace}
@@ -926,12 +984,13 @@ export default function ArenaTable() {
         />
       )}
 
-      {hover && !zoom && !search && !look && <Preview name={hover.name} src={imageOf(hover.name)} box={hover.box} prefer={hover.prefer} />}
+      {hover && !zoom && !search && !look && <Preview box={hover.box} prefer={hover.prefer}>{picture(hover.name)}</Preview>}
 
       {zoom && zoomEntry && (
         <Zoom
           name={zoomEntry.name}
-          src={imageOf(zoomEntry.name)}
+          picture={picture(zoomEntry.name)}
+          flip={info?.[zoomEntry.name]?.hasBack ? { face: faceOf(zoomEntry.name), run: () => turnOver(zoomEntry.name) } : undefined}
           zone={ZONE_LABEL[zoom.zone]}
           position={zoom.pos}
           count={zoomCount}
@@ -952,20 +1011,20 @@ function Face({ name, src, lazy = false }: { name: string; src: string | null; l
 
 // The large preview of the card the mouse rests on. It takes no pointer, so it never gets between the mouse and the
 // cards.
-function Preview({ name, src, box, prefer }: { name: string; src: string | null; box: Box; prefer: Prefer }) {
+function Preview({ box, prefer, children }: { box: Box; prefer: Prefer; children: ReactNode }) {
   const view = { width: document.documentElement.clientWidth, height: window.innerHeight };
   const size = previewSize(view);
   const spot = placePreview(box, size, view, prefer);
   return (
     <div className="ar-preview" style={{ left: spot.left, top: spot.top, width: size.width }} aria-hidden="true">
-      <Face name={name} src={src} />
+      {children}
     </div>
   );
 }
 
 // One row of the battlefield, as small cards. `places` are the cards' places in the battlefield list, and `offset` is
 // where the row starts among all the cards of the battlefield as the large view walks them.
-function FieldRow({ label, places, battlefield, offset, empty, imageOf, onOpen, events }: { label: string; places: number[]; battlefield: string[]; offset: number; empty: string; imageOf: (name: string) => string | null; onOpen: (pos: number, from: HTMLElement) => void; events: (name: string, pos: number) => HTMLAttributes<HTMLElement> }) {
+function FieldRow({ label, places, battlefield, offset, empty, picture, flipButton, onOpen, events }: { label: string; places: number[]; battlefield: string[]; offset: number; empty: string; picture: (name: string) => ReactNode; flipButton: (name: string) => ReactNode; onOpen: (pos: number, from: HTMLElement) => void; events: (name: string, pos: number) => HTMLAttributes<HTMLElement> }) {
   return (
     <div className="ar-row">
       <span className="ar-zone-label">
@@ -975,13 +1034,18 @@ function FieldRow({ label, places, battlefield, offset, empty, imageOf, onOpen, 
         <p className="ar-row-empty">{empty}</p>
       ) : (
         <ul className="ar-row-cards">
-          {places.map((place, i) => (
-            <li key={place}>
-              <button type="button" className="ar-fcard" aria-label={`${battlefield[place]}, look closer`} onClick={(e) => onOpen(offset + i, e.currentTarget)} {...events(battlefield[place], offset + i)}>
-                <Face name={battlefield[place]} src={imageOf(battlefield[place])} />
-              </button>
-            </li>
-          ))}
+          {places.map((place, i) => {
+            const name = battlefield[place];
+            const { onPointerEnter, onPointerLeave, ...card } = events(name, offset + i);
+            return (
+              <li key={place} onPointerEnter={onPointerEnter} onPointerLeave={onPointerLeave}>
+                <button type="button" className="ar-fcard" aria-label={`${name}, look closer`} onClick={(e) => onOpen(offset + i, e.currentTarget)} {...card}>
+                  {picture(name)}
+                </button>
+                {flipButton(name)}
+              </li>
+            );
+          })}
         </ul>
       )}
     </div>
@@ -990,14 +1054,14 @@ function FieldRow({ label, places, battlefield, offset, empty, imageOf, onOpen, 
 
 // The library search: a filter, the library by name with a button for each place a card can be taken to, and, on a wide
 // screen, the card the pointer rests on, large. It stays open while cards are taken.
-function LibrarySearch({ size, entries, types, search, infoOf, thumbOf, artOf, onQuery, onType, onTake, onTop, onLook, onUndo, onClose }: {
+function LibrarySearch({ size, entries, types, search, infoOf, thumb, picture, onQuery, onType, onTake, onTop, onLook, onUndo, onClose }: {
   size: number;
   entries: LibraryEntry[];
   types: { type: string; cards: number }[];
   search: SearchState;
   infoOf: (name: string) => CardInfo | undefined;
-  thumbOf: (name: string) => string | null;
-  artOf: (name: string) => string | null;
+  thumb: (name: string) => ReactNode;
+  picture: (name: string) => ReactNode;
   onQuery: (query: string) => void;
   onType: (type: string | null) => void;
   onTake: (index: number, to: Fetched) => void;
@@ -1068,7 +1132,7 @@ function LibrarySearch({ size, entries, types, search, infoOf, thumbOf, artOf, o
               return (
                 <li key={e.name} className="ar-search-row" onPointerEnter={(ev) => ev.pointerType === "mouse" && setShown(e.name)} onFocus={() => setShown(e.name)}>
                   <button type="button" className="ar-search-thumb" aria-label={`${e.name}, look closer`} onClick={(ev) => onLook(pos, ev.currentTarget)}>
-                    <Face name={e.name} src={thumbOf(e.name)} lazy />
+                    {thumb(e.name)}
                   </button>
                   <div className="ar-search-info">
                     <span className="ar-search-name">
@@ -1107,7 +1171,7 @@ function LibrarySearch({ size, entries, types, search, infoOf, thumbOf, artOf, o
         <div className="ar-search-view" aria-hidden="true">
           {current && (
             <div className="ar-search-art">
-              <Face name={current.name} src={artOf(current.name)} />
+              {picture(current.name)}
             </div>
           )}
         </div>
@@ -1132,13 +1196,13 @@ function LibrarySearch({ size, entries, types, search, infoOf, thumbOf, artOf, o
 
 // A look at the top of the library: a row for each card, top first, with the buttons to send it somewhere and to move it
 // up or down the list, and, on a wide screen, the card the pointer rests on, large. Nothing moves until Done.
-function TopLook({ size, rows, nameOf, infoOf, thumbOf, artOf, untouched, onCount, onPlace, onMove, onLook, onDone, onCancel }: {
+function TopLook({ size, rows, nameOf, infoOf, thumb, picture, untouched, onCount, onPlace, onMove, onLook, onDone, onCancel }: {
   size: number;
   rows: LookRow[];
   nameOf: (index: number) => string;
   infoOf: (name: string) => CardInfo | undefined;
-  thumbOf: (name: string) => string | null;
-  artOf: (name: string) => string | null;
+  thumb: (name: string) => ReactNode;
+  picture: (name: string) => ReactNode;
   untouched: boolean;
   onCount: (count: number) => void;
   onPlace: (pos: number, to: Place) => void;
@@ -1224,7 +1288,7 @@ function TopLook({ size, rows, nameOf, infoOf, thumbOf, artOf, untouched, onCoun
               return (
                 <li key={row.index} className={`ar-look-row${row.to === "top" ? "" : " is-sent"}`} onPointerEnter={(ev) => ev.pointerType === "mouse" && setShown(row.index)} onFocus={() => setShown(row.index)}>
                   <button type="button" className="ar-search-thumb" aria-label={`${name}, look closer`} onClick={(ev) => onLook(pos, ev.currentTarget)}>
-                    <Face name={name} src={thumbOf(name)} lazy />
+                    {thumb(name)}
                   </button>
                   <div className="ar-search-info">
                     <span className="ar-search-name">
@@ -1280,7 +1344,7 @@ function TopLook({ size, rows, nameOf, infoOf, thumbOf, artOf, untouched, onCoun
         <div className="ar-search-view" aria-hidden="true">
           {current && (
             <div className="ar-search-art">
-              <Face name={nameOf(current.index)} src={artOf(nameOf(current.index))} />
+              {picture(nameOf(current.index))}
             </div>
           )}
         </div>
@@ -1304,7 +1368,7 @@ function TopLook({ size, rows, nameOf, infoOf, thumbOf, artOf, untouched, onCoun
 }
 
 // One card, large, with the buttons to move to the one before and the one after it, and what can be done with it.
-function Zoom({ name, src, zone, position, count, actions, onPrev, onNext, onClose }: { name: string; src: string | null; zone: string; position: number; count: number; actions?: ZoomAction[]; onPrev: () => void; onNext: () => void; onClose: () => void }) {
+function Zoom({ name, picture, flip, zone, position, count, actions, onPrev, onNext, onClose }: { name: string; picture: ReactNode; flip?: { face: CardFace; run: () => void }; zone: string; position: number; count: number; actions?: ZoomAction[]; onPrev: () => void; onNext: () => void; onClose: () => void }) {
   const close = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     close.current?.focus({ preventScroll: true });
@@ -1324,9 +1388,7 @@ function Zoom({ name, src, zone, position, count, actions, onPrev, onNext, onClo
         <button ref={close} type="button" className="ar-zoom-close" aria-label="Close" onClick={guard(onClose)}>
           ×
         </button>
-        <div className="ar-zoom-art">
-          <Face name={name} src={src} />
-        </div>
+        <div className="ar-zoom-art">{picture}</div>
         <div className="ar-zoom-bar">
           <button type="button" className="ar-btn" onClick={guard(onPrev)} disabled={position === 0} aria-label="Previous card">
             ‹
@@ -1341,9 +1403,10 @@ function Zoom({ name, src, zone, position, count, actions, onPrev, onNext, onClo
             ›
           </button>
         </div>
-        {actions && (
+        {(actions || flip) && (
           <div className="ar-zoom-actions">
-            {actions.map((a) => (
+            {flip && <FlipButton name={name} className="ar-btn ar-flip-btn" label="Flip card" face={flip.face} onFlip={guard(flip.run)} />}
+            {actions?.map((a) => (
               <button key={a.label} type="button" className={`ar-btn${a.primary ? " ar-primary" : ""}`} onClick={guard(a.run)}>
                 {a.label}
               </button>

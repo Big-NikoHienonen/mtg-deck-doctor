@@ -6,7 +6,7 @@
  *     node tests/test_game.ts
  */
 
-import { LAND_DROPS, PLACES, arrangeTop, battlefieldOf, canDraw, cardKind, colorsOnBattlefield, draw, moveCard, nextTurn, overLandDrop, play, putOnLibrary, shuffleLibrary, startGame, takeFromLibrary, takeToTop } from "../frontend/src/game.ts";
+import { LAND_DROPS, PLACES, arrangeTop, battlefieldOf, canDraw, cardKind, colorsOnBattlefield, draw, moveCard, nextTurn, overLandDrop, play, putOnLibrary, shuffleLibrary, startGame, takeFromLibrary, takeToTop, turnedAfter } from "../frontend/src/game.ts";
 import type { Game, Kind, Look, Place, Zone } from "../frontend/src/game.ts";
 import { deal, keep, mulligan, shuffled } from "../frontend/src/opening.ts";
 
@@ -68,6 +68,10 @@ const keptAfterTwo = (() => {
   ];
   for (const [line, want] of kinds) check(`${JSON.stringify(line)} is a ${want}`, cardKind(line) === want, cardKind(line));
 }
+
+check("a modal card showing its back is what its back says", cardKind("Sorcery // Land", true) === "land" && cardKind("Instant // Creature — Elf", true) === "permanent");
+check("...and its front says otherwise", cardKind("Sorcery // Land", false) === "spell");
+check("a card with one face is the same either way", cardKind("Basic Land — Forest", true) === "land");
 
 // ---- the start of the game
 {
@@ -373,6 +377,26 @@ const keptAfterTwo = (() => {
     }
   }
   check("300 random games never lose or make a card, and the turn and land drop stay right", ok, why);
+}
+
+// ---- double-faced cards: which of them still show their back after a move
+{
+  const table: Game = { hand: ["Modal", "Changer", "Forest"], library: ["Deep", "Forest"], battlefield: ["Field"], graveyard: ["Ghost"], turn: 3, onThePlay: false, landDrops: 0 };
+  const modal = (name: string) => name === "Modal" || name === "Ghost" || name === "Deep";
+  const after = (turned: string[], next: Game) => turnedAfter(turned, table, next, modal).join();
+  const all = ["Modal", "Changer", "Deep", "Field", "Ghost", "Commander"];
+  check("a move that leaves a card where it is leaves its side, and the commander's", after(all, table) === all.join(), after(all, table));
+  check("a modal card played from the hand stays on the side played", after(["Modal"], play(table, 0, "land")) === "Modal");
+  check("...also when put onto the battlefield without being played", after(["Modal"], moveCard(table, "hand", 0, "battlefield")) === "Modal");
+  check("...but a modal spell goes to the graveyard front side up", after(["Modal"], play(table, 0, "spell")) === "");
+  check("a transforming card shown its back in hand arrives front side up", after(["Changer"], play(table, 1, "permanent")) === "");
+  check("a card that leaves the battlefield is front side up again", ["hand", "graveyard"].every((to) => after(["Field"], moveCard(table, "battlefield", 0, to as Zone)) === ""));
+  check("...also when it goes to the library", after(["Field"], putOnLibrary(table, "battlefield", 0, "top")) === "");
+  check("a card from the graveyard arrives on the battlefield front side up, modal or not", after(["Ghost"], moveCard(table, "graveyard", 0, "battlefield")) === "");
+  check("a card taken from the library arrives front side up", (["hand", "battlefield", "graveyard"] as const).every((to) => after(["Deep"], takeFromLibrary(table, 0, to)) === ""));
+  check("a card drawn is front side up", after(["Deep"], draw(table)) === "");
+  check("a shuffle leaves a library card as it is, and the battlefield's", after(["Deep", "Field"], shuffleLibrary(table, seeded(3))) === "Deep,Field");
+  check("a transformed permanent stays so through turns", after(["Field"], nextTurn(nextTurn(table))) === "Field");
 }
 
 console.log(`\n${pass}/${pass + fail} passed`);
